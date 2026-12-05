@@ -70,3 +70,10 @@ test('the running total is rounded to 3 dp to avoid float drift', () => {
   );
   assert.equal(update.cumulative, 0.3); // not 0.30000000000000004
 });
+
+test('an unusable final interval cannot replace the last counted cursor', () => {
+  const records = [...day, rec(day[2].interval_end, '', 0.6)];
+  const update = computeCumulativeUpdate(records, null, 0, identity);
+  assert.deepEqual(update, { cumulative: 1.5, cursorIso: day[2].interval_end });
+  assert.equal(computeCumulativeUpdate(records, update.cursorIso, update.cumulative, identity), null);
+});

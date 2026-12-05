@@ -1,6 +1,6 @@
 # Project Handover
 
-Last updated: 28 October 2026
+Last updated: 5 December 2026
 
 > **AI/LLM takeover:** start with [`docs/ai-handover.md`](docs/ai-handover.md), then read
 > [`AGENTS.md`](AGENTS.md), [`docs/roadmap-next.md`](docs/roadmap-next.md), and
@@ -9,6 +9,12 @@ Last updated: 28 October 2026
 > in the current takeover or roadmap documents.
 
 ## Current state
+
+- **5 December 2026 — Sprint 2 offline candidate.** The cumulative meter uses
+  one checkpoint for the cursor and total. Empty meter and monthly-cost
+  responses preserve the last successful timestamp. Offline regressions cover
+  both sides of an interrupted checkpoint write and replay from legacy state.
+  The branch is local and hardware acceptance is open.
 
 - **28 October — cross-machine continuity and support sync.** Approved v1.0.44
   Test reply sent and verified after reload. Requested 15–20 minutes of normal

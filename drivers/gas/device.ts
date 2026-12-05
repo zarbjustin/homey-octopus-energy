@@ -48,14 +48,15 @@ module.exports = class GasDevice extends OctopusMeterDevice {
   }
 
   /** After consumption, estimate embedded carbon from gas usage (kWh × factor). */
-  protected async refreshExtra(generation: number): Promise<void> {
-    await super.refreshExtra(generation);
-    if (this.hasCapability('measure_gas_carbon') && this.hasCapability('octopus_usage_today')) {
+  protected async refreshExtra(generation: number): Promise<boolean> {
+    const observed = await super.refreshExtra(generation);
+    if (observed && this.hasCapability('measure_gas_carbon') && this.hasCapability('octopus_usage_today')) {
       const usageKwh = this.getCapabilityValue('octopus_usage_today');
       const kg = typeof usageKwh === 'number' && Number.isFinite(usageKwh) && usageKwh >= 0
         ? Number(((usageKwh * GAS_CARBON_G_PER_KWH) / 1000).toFixed(2)) : null;
       await this.setCapabilityValue('measure_gas_carbon', kg).catch(this.error);
     }
+    return observed;
   }
 
 };

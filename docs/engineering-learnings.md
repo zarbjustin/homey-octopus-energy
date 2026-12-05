@@ -4,6 +4,15 @@
 
 This document captures durable constraints, root causes, and workflow gotchas that future maintainers and AI agents should reuse.
 
+## Cumulative meter persistence
+
+Persist the running total and the end of its last counted interval together.
+Read that pair inside the existing per-device write queue. An interrupted
+store call can then be retried whether or not its write reached storage.
+Publish the committed total to the capability, including on an overlapping
+response after restart. Keep attempt and observation timestamps distinct
+when a consumption request returns no rows. A measured zero is an observation.
+
 ## Rate periods in widgets
 
 Chart duration and labels must come from cached rate validity. A day/night tariff
