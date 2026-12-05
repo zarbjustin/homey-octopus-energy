@@ -128,16 +128,19 @@ Octopus Energy REST + GraphQL: https://docs.octopus.energy/
 
 CI workflows live in `.github/workflows/` (validate, version, publish).
 
-To publish to the Homey App Store:
+Dispatch **Publish Homey App** from the protected `main` branch. Enter the annotated
+release tag (for example `v1.0.45`) and the full reviewed commit SHA. Leave
+**Publish** unchecked for a dry run. The job verifies the tag, its commit on
+main’s first-parent history, the manifest versions and the changelog. It validates
+that exact commit with Node.js 22. The dry run skips the deployment job.
 
-1. Create a **Homey Personal Access Token** at https://tools.developer.homey.app (Account → Personal Access Tokens).
-2. Add it as a repository secret named `HOMEY_PAT` (Settings → Secrets and variables → Actions).
-3. At a sprint or phase endpoint, run the validation commands in `AGENTS.md`.
-4. Install and smoke-test locally with `npx homey app install`.
-5. Commit and push the release.
-6. Run the **Publish Homey App** workflow (Actions tab → *Publish Homey App* → *Run workflow*).
-7. Confirm the GitHub release and Homey build exist.
-8. Finish Test/Live promotion and certification in Homey Developer Tools.
+For an actual release, explicitly select **Publish** and approve the deployment
+to the `homey-publish` GitHub environment. Restrict that environment to the
+`main` branch, require a trusted release reviewer, and disable administrator
+bypass. Store the Homey publisher token only as the environment secret
+`HOMEY_PUBLISH_TOKEN`. Remove the legacy repository secret `HOMEY_PAT` and
+revoke its old token upon rotation. Test, Live and certification are separate
+actions in Homey Developer Tools.
 
 The app validates at `publish` level. Homey currently reports two expected
 `energy.cumulative` warnings:
