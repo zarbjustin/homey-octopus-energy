@@ -39,7 +39,7 @@ test('Homey release gates use the pinned official CLI without Docker Hub wrapper
   const publish = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'homey-app-publish.yml'), 'utf8');
   assert.match(publish, /homey app publish/);
   assert.match(publish, /HOMEY_HEADLESS: '1'/);
-  assert.match(publish, /HOMEY_PAT: \$\{\{ secrets\.HOMEY_PAT \}\}/);
+  assert.match(publish, /HOMEY_PAT: \$\{\{ secrets\.HOMEY_PUBLISH_TOKEN \}\}/);
   assert.doesNotMatch(publish, /echo.*HOMEY_PAT|console\.log.*HOMEY_PAT/);
 });
 
@@ -62,4 +62,70 @@ test('post-merge release automation creates annotated tags', () => {
   assert.match(workflow, /branches:\s*\n\s*- main/);
   assert.match(workflow, /git tag -a/);
   assert.match(workflow, /gh release create/);
+});
+
+test('Homey publish is opt-in and isolated from validation', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/homey-app-publish.yml'), 'utf8');
+  const [validation, deployment] = workflow.split('\n  publish:\n');
+  assert.match(validation, /publish:\s+[\s\S]*?type: boolean\s+default: false/);
+  assert.doesNotMatch(validation, /secrets\.|environment: homey-publish|homey app publish/);
+  assert.match(deployment, /needs: validate/);
+  assert.match(deployment, /inputs\.publish && github\.ref == 'refs\/heads\/main'/);
+  assert.match(deployment, /environment: homey-publish/);
+  assert.match(deployment, /ref: \$\{\{ needs\.validate\.outputs\.sha \}\}/);
+});
+
+test('release verification accepts the reviewed commit and rejects mismatched provenance', (t) => {
+  const { execFileSync, spawnSync } = require('node:child_process');
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'homey-release-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  git('init', '--quiet', '-b', 'main');
+  git('config', 'user.name', 'Release test');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  git('config', 'tag.gpgsign', 'false');
+  fs.mkdirSync(path.join(dir, '.homeycompose'));
+  for (const file of ['package.json', 'package-lock.json', 'app.json', '.homeycompose/app.json']) {
+    fs.writeFileSync(path.join(dir, file), '{"version":"1.2.3"}');
+  }
+  fs.writeFileSync(path.join(dir, '.homeychangelog.json'), '{"1.2.3":{"en":"Release"}}');
+  git('add', '.');
+  git('commit', '--quiet', '-m', 'Release');
+  const mainSha = git('rev-parse', 'HEAD');
+  git('tag', '-a', 'v1.2.3', '-m', 'Release');
+  git('tag', 'v1.2.4');
+  git('tag', '-a', 'v1.2.5', '-m', 'Wrong version');
+  git('switch', '--quiet', '-c', 'feature');
+  git('commit', '--quiet', '--allow-empty', '-m', 'Outside main');
+  const sideSha = git('rev-parse', 'HEAD');
+  git('tag', '-a', 'v1.2.6', '-m', 'Outside main');
+
+  const script = path.join(__dirname, '../.github/scripts/verify-homey-release.cjs');
+  const check = (overrides = {}) => spawnSync(process.execPath, [script], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_REF: 'refs/heads/main',
+      GITHUB_SHA: mainSha,
+      RELEASE_TAG: 'v1.2.3',
+      RELEASE_SHA: mainSha,
+      ...overrides,
+    },
+  });
+  assert.equal(check().status, 0);
+  for (const [overrides, reason] of [
+    [{ GITHUB_REF: 'refs/heads/feature' }, /Dispatch from main/],
+    [{ GITHUB_REF: 'refs/tags/v1.2.3' }, /Dispatch from main/],
+    [{ RELEASE_TAG: 'v1.2.4' }, /annotated release tag/],
+    [{ RELEASE_SHA: sideSha }, /commit differ/],
+    [{ RELEASE_TAG: 'v1.2.6', RELEASE_SHA: sideSha }, /outside main/],
+    [{ RELEASE_TAG: 'v1.2.5' }, /version differs/],
+  ]) {
+    const result = check(overrides);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, reason);
+  }
 });
