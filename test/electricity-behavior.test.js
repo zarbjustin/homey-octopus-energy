@@ -20,6 +20,7 @@ Module._load = originalLoad;
 test('good-time condition requires both price and carbon data', async () => {
   const conditions = new Map();
   const register = (target) => ({
+    registerArgumentAutocompleteListener() {},
     registerRunListener(listener) {
       target.listener = listener; return this;
     },

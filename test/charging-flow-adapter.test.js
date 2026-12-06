@@ -37,6 +37,7 @@ test('new condition listeners propagate unknown instead of false for inversion s
   const listeners = new Map();
   const driver = Object.create(Driver.prototype);
   const card = (id) => ({
+    registerArgumentAutocompleteListener() {},
     registerRunListener(fn) {
       listeners.set(id, fn); return this;
     },
@@ -238,6 +239,7 @@ test('a late battery event can check current plan eligibility without replaying 
     const listeners = new Map();
     const driver = Object.create(Driver.prototype);
     const card = (id) => ({
+      registerArgumentAutocompleteListener() {},
       registerRunListener(fn) {
         listeners.set(id, fn); return this;
       },
@@ -295,6 +297,7 @@ test('run listeners suppress adjacent qualifying slots and detect expensive gaps
   const listeners = new Map();
   const driver = Object.create(Driver.prototype);
   const card = (id) => ({
+    registerArgumentAutocompleteListener() {},
     registerRunListener(fn) {
       listeners.set(id, fn); return this;
     },

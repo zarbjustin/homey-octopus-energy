@@ -1,6 +1,6 @@
 # Project Handover
 
-Last updated: 5 December 2026
+Last updated: 6 December 2026
 
 > **AI/LLM takeover:** start with [`docs/ai-handover.md`](docs/ai-handover.md), then read
 > [`AGENTS.md`](AGENTS.md), [`docs/roadmap-next.md`](docs/roadmap-next.md), and
@@ -9,6 +9,12 @@ Last updated: 5 December 2026
 > in the current takeover or roadmap documents.
 
 ## Current state
+
+- **6 December 2026 — Intelligent Go Boost and Cancel, local candidate.**
+  Target-specific Flow cards bind to the selected linked device. The control
+  path makes one mutation attempt and requires Octopus to confirm the device
+  and state. Tests use a synthetic charger behind the real Flow and client
+  code. The candidate has had no live charger or Homey installation test.
 
 - **5 December 2026 — Sprint 2 offline candidate.** The cumulative meter uses
   one checkpoint for the cursor and total. Empty meter and monthly-cost

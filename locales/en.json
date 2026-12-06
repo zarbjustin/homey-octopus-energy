@@ -7,7 +7,13 @@
     "saving_session_started": "🐙 Octopus Saving Session has started — reduce usage to earn OctoPoints.",
     "free_electricity_started": "🐙 Octopus Power Up (free electricity) has started — run appliances now to use free power."
   },
+  "boost": {
+    "charge_point": "Charge point"
+  },
   "error": {
+    "boost_target_required": "Several EVs or charge points are linked. Use the boost action card for a selected device.",
+    "boost_target_unavailable": "Select a linked EV or charge point again in this Flow.",
+    "boost_duplicate_names": "Octopus returned identical device labels. Give the devices distinct names before selecting a target.",
     "boost_disabled": "Boost control is turned off. Enable it in the app settings after reading the warning.",
     "no_iog_device": "No Intelligent Octopus Go device (EV or charge point) was found on this account."
   }

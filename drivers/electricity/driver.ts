@@ -35,8 +35,9 @@ interface ElectricityDevice extends Homey.Device {
   isCheapestPercentile(percent: number, hours: number): boolean;
   getRenewablePercent(): number | null;
   refreshNow(): Promise<void>;
-  bumpCharge(): Promise<{ currentState: string | null }>;
-  cancelBoost(): Promise<{ currentState: string | null }>;
+  getBoostTargetChoices(query: string): Promise<{ id: string; name: string }[]>;
+  bumpCharge(target?: string): Promise<{ currentState: string }>;
+  cancelBoost(target?: string): Promise<{ currentState: string }>;
   findCheapestSlot(within: number, duration: number): { start_time: string; price: number } | null;
   findCheapestHours(duration: number, by: string): { count: number; first_start: string; price: number } | null;
   getCarbon(): number | null;
@@ -290,6 +291,17 @@ module.exports = class ElectricityDriver extends OctopusMeterDriver {
       .registerRunListener(async (args: Args<unknown>) => {
         await args.device.cancelBoost();
       });
+    for (const [cardId, method] of [['bump_charge_target', 'bumpCharge'], ['cancel_boost_target', 'cancelBoost']] as const) {
+      const card = flow.getActionCard(cardId);
+      card.registerArgumentAutocompleteListener('target', async (query, args) => (
+        args.device ? args.device.getBoostTargetChoices(query) : []
+      ));
+      card.registerRunListener(async (args: Args<{ target?: { id?: string } }>) => {
+        const id = args.target?.id;
+        if (typeof id !== 'string' || !id) throw new Error(this.homey.__('error.boost_target_unavailable'));
+        await args.device[method](id);
+      });
+    }
     flow.getActionCard('find_cheapest_slot')
       .registerRunListener(async (args: Args<{ within: number; duration: number }>) => {
         const result = args.device.findCheapestSlot(args.within, args.duration);

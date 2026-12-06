@@ -12,6 +12,7 @@ import { SmartFlexDevice, DeviceCategory } from './types';
 interface RawDevice {
   __typename?: string;
   id?: string;
+  name?: string;
   deviceType?: string;
   status?: { currentState?: string } | null;
 }
@@ -44,6 +45,7 @@ export function normaliseDevices(raw: unknown): SmartFlexDevice[] {
     const controlState = d?.status?.currentState ?? null;
     out.push({
       deviceId,
+      name: typeof d.name === 'string' ? d.name.trim() : undefined,
       typename: String(d.__typename ?? d.deviceType ?? 'unknown'),
       category: classifyCategory(d.__typename, d.deviceType),
       controlState,

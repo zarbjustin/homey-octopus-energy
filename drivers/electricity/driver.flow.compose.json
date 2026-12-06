@@ -1808,6 +1808,48 @@
       }
     },
     {
+      "id": "bump_charge_target",
+      "title": {
+        "en": "Start an EV boost on a selected device"
+      },
+      "titleFormatted": {
+        "en": "Start an EV boost on [[target]]"
+      },
+      "hint": {
+        "en": "Choose the linked Intelligent Octopus Go EV or charge point. Enable EV boost control in the app settings first."
+      },
+      "args": [
+        {
+          "name": "target",
+          "type": "autocomplete",
+          "title": {
+            "en": "EV or charge point"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_boost_target",
+      "title": {
+        "en": "Cancel an EV boost on a selected device"
+      },
+      "titleFormatted": {
+        "en": "Cancel the EV boost on [[target]]"
+      },
+      "hint": {
+        "en": "Choose the linked Intelligent Octopus Go EV or charge point. Enable EV boost control in the app settings first."
+      },
+      "args": [
+        {
+          "name": "target",
+          "type": "autocomplete",
+          "title": {
+            "en": "EV or charge point"
+          }
+        }
+      ]
+    },
+    {
       "id": "find_cheapest_slot",
       "title": {
         "en": "Find the cheapest upcoming slot"

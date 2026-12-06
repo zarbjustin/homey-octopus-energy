@@ -57,6 +57,7 @@ async function listeners() {
   const result = new Map();
   const driver = Object.create(Driver.prototype);
   const card = (id) => ({
+    registerArgumentAutocompleteListener() {},
     registerRunListener(fn) {
       result.set(id, fn); return this;
     },
