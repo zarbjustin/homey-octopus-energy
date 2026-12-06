@@ -15,7 +15,7 @@ const { OctopusMeterDevice } = require('../.homeybuild/lib/OctopusMeterDevice.js
 Module._load = originalLoad;
 
 test('gas carbon preserves unknown usage, while genuine zero and measured kWh remain numeric', async (t) => {
-  t.mock.method(OctopusMeterDevice.prototype, 'refreshExtra', async () => {});
+  t.mock.method(OctopusMeterDevice.prototype, 'refreshExtra', async () => true);
   for (const [usage, expected] of [[null, null], [undefined, null], [NaN, null], ['', null], [0, 0], [10, 1.83]]) {
     const device = Object.create(GasDevice.prototype);
     device.hasCapability = () => true;
@@ -28,4 +28,13 @@ test('gas carbon preserves unknown usage, while genuine zero and measured kWh re
     await device.refreshExtra(1);
     assert.equal(written, expected);
   }
+});
+
+test('empty gas consumption leaves the previously calculated carbon value alone', async () => {
+  const device = Object.create(GasDevice.prototype);
+  device.refreshConsumption = async () => false;
+  device.hasCapability = () => true;
+  device.getCapabilityValue = () => 10;
+  device.setCapabilityValue = () => assert.fail('unexpected gas carbon update');
+  assert.equal(await device.refreshExtra(1), false);
 });

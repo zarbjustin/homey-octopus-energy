@@ -98,7 +98,7 @@ test('unpriced rolling/today costs retain last-known values while usage and cumu
   assert.equal(values.octopus_usage_today, 1);
   assert.equal(values.octopus_usage_today_so_far, 1);
   assert.equal(values.meter_power, 1);
-  assert.equal(persisted.lastConsumptionEnd, record.interval_end);
+  assert.equal(persisted.cumulativeCheckpointV1.cursorIso, record.interval_end);
   assert.equal(values.octopus_cost_today, 9);
   assert.equal(values.octopus_cost_today_so_far, 8);
   assert.equal(device.previousCostToday, 9);
@@ -186,4 +186,75 @@ test('tariff comparisons reject an unknown current baseline and use each candida
   assert.equal(result.best_annual, 219, 'single-register candidates cost 20p, not the current night price');
   device.client.registerUnitRates = async () => [];
   assert.equal(await device.compareTariffs(30), null, 'priced alternatives do not make the unknown baseline £0');
+});
+
+test('empty consumption records an attempt while old readings age independently of prices', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const {
+    device, values, settings, persisted, fired,
+  } = deviceFixture();
+  device.diagnosticUpdates = {};
+  device.refreshPricesWithTariffRecovery = async () => {};
+  device.refreshStandingCharge = async () => {};
+  device.refreshBalance = async () => {};
+  device.runReporting = async () => {};
+  device.setHealth = async () => {};
+  device.updateChargingPlanFromCache = async () => {};
+
+  device.client.consumption = async () => [];
+  await device.runRefresh(1);
+  assert.equal(device.getDataFreshness().sources.meter_data.state, 'unknown');
+  assert.equal(device.getDataFreshness().sources.meter_data.updatedAt, null);
+  assert.equal(values.meter_power, undefined);
+
+  device.client.consumption = async () => [record];
+  await device.runRefresh(1);
+  const lastReadingAt = new Date(NOW).toISOString();
+  assert.equal(device.getDataFreshness().sources.meter_data.updatedAt, lastReadingAt);
+  const previousValues = { ...values };
+  const previousCheckpoint = { ...persisted.cumulativeCheckpointV1 };
+  fired.length = 0;
+
+  t.mock.timers.tick(24 * 3600_000);
+  device.client.consumption = async () => [];
+  await device.runRefresh(1);
+  const [diagnostic] = Object.values(settings.get('integration_diagnostics_v1'));
+  assert.equal(diagnostic.meter_data.lastAttempt, new Date().toISOString());
+  assert.equal(diagnostic.meter_data.lastSuccess, lastReadingAt);
+  assert.equal(device.getDataFreshness().sources.meter_data.state, 'stale');
+  assert.equal(device.isDataSourceStale('consumption'), true);
+  assert.equal(device.getDataFreshness().sources.prices.state, 'current');
+  assert.deepEqual(values, previousValues);
+  assert.deepEqual(persisted.cumulativeCheckpointV1, previousCheckpoint);
+  assert.deepEqual(fired, []);
+
+  device.client.consumption = async () => [{
+    interval_start: '2026-07-16T10:00:00Z', interval_end: '2026-07-16T10:30:00Z', consumption: 0,
+  }];
+  await device.runRefresh(1);
+  assert.equal(device.getDataFreshness().sources.meter_data.state, 'current');
+  assert.equal(values.octopus_usage_today, 0);
+  assert.equal(values.meter_power, previousValues.meter_power);
+  assert.equal(persisted.cumulativeCheckpointV1.cursorIso, '2026-07-16T10:30:00Z');
+});
+
+test('empty monthly consumption preserves the previous cost and successful observation', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { device, values } = deviceFixture();
+  device.recordIntegrationDiagnostic('monthly_cost');
+  device.flushIntegrationDiagnostics();
+  device.lastMonthlyRefresh = NOW;
+  t.mock.timers.tick(90 * 60_000);
+  await device.runReporting('Monthly-cost refresh', 'monthly_cost', () => device.refreshMonthlyCost(1));
+  device.flushIntegrationDiagnostics();
+  assert.equal(device.getDataFreshness().sources.monthly_cost.state, 'current');
+  assert.equal(device.getDataFreshness().sources.monthly_cost.updatedAt, new Date(NOW).toISOString());
+  t.mock.timers.tick(60 * 60_000);
+  device.client.consumption = async () => [];
+  await device.runReporting('Monthly-cost refresh', 'monthly_cost', () => device.refreshMonthlyCost(1));
+  device.flushIntegrationDiagnostics();
+  assert.equal(device.getDataFreshness().sources.monthly_cost.state, 'stale');
+  assert.equal(device.getDataFreshness().sources.monthly_cost.updatedAt, new Date(NOW).toISOString());
+  assert.equal(values.octopus_cost_month, 7);
+  assert.equal(values.octopus_cost_projected, 6);
 });

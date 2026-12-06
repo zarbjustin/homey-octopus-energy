@@ -11,9 +11,9 @@ import { ConsumptionRecord, sumConsumption } from '../rates';
  * own scaling without this module depending on the device.
  */
 export interface CumulativeUpdate {
-  /** New value for the `lastConsumptionEnd` cursor (the newest interval_end). */
+  /** End of the last interval included in the stored total. */
   cursorIso: string;
-  /** New value for the `cumulativeMeter` running total (kWh or m³). */
+  /** Running total in the meter’s native unit (kWh or m³). */
   cumulative: number;
 }
 
@@ -42,5 +42,5 @@ export function computeCumulativeUpdate(
   if (!fresh.length) return null;
   const add = toMeterUnit(sumConsumption(fresh));
   const cumulative = Number((priorCumulative + add).toFixed(3));
-  return { cursorIso: sortedRecords[sortedRecords.length - 1].interval_end, cumulative };
+  return { cursorIso: fresh[fresh.length - 1].interval_end, cumulative };
 }

@@ -1,7 +1,15 @@
 # AI and LLM Handover
 
-Last updated: 22 November 2026. Authoritative current-state entry point. Older
+Last updated: 5 December 2026. Authoritative current-state entry point. Older
 candidate/next markers in historical records are not current instructions.
+
+## Sprint 2 meter reliability candidate
+
+The local `fix/consumption-checkpoint` branch carries forward each meter's stored
+total and interval cursor. It saves the pair in one device-store write on the
+next new interval. Empty consumption responses preserve the last successful
+meter and monthly-cost timestamps. Restart and freshness checks use synthetic
+data. The candidate awaits review and has only been tested offline.
 
 ## Octopus Go tariff and widget candidate
 

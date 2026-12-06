@@ -103,7 +103,7 @@ test('optimiser trigger follows slot edges even when the price is unchanged', as
   await device.onPriceUpdated(10, { valid_from: '2026-07-25T00:30:00.000Z' });
 
   assert.equal(fired.filter((id) => id === 'green_charge_window_started').length, 0);
-  device.refreshConsumption = async () => {};
+  device.refreshConsumption = async () => false;
   device.updateSmartCharge = async () => {};
   device.updateNightRate = async () => {};
   device.refreshDispatching = async () => {};
@@ -116,7 +116,7 @@ test('optimiser trigger follows slot edges even when the price is unchanged', as
       fired.push(id);
     },
   });
-  await device.refreshExtra(1);
+  assert.equal(await device.refreshExtra(1), false);
 
   assert.equal(fired.filter((id) => id === 'green_charge_window_started').length, 1);
   assert.equal(fired.filter((id) => id === 'price_changed').length, 0);

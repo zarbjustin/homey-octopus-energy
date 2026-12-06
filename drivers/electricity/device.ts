@@ -134,8 +134,8 @@ module.exports = class ElectricityDevice extends OctopusMeterDevice {
   }
 
   /** After consumption, update the smart-charge window and carbon capabilities. */
-  protected async refreshExtra(generation: number): Promise<void> {
-    await super.refreshExtra(generation);
+  protected async refreshExtra(generation: number): Promise<boolean> {
+    const observed = await super.refreshExtra(generation);
     await this.updateSmartCharge();
     await this.updateNightRate();
     await this.refreshDispatching().catch((err) => this.error('Dispatch refresh failed:', err));
@@ -147,6 +147,7 @@ module.exports = class ElectricityDevice extends OctopusMeterDevice {
     } catch (err) {
       this.error('Carbon refresh failed:', err);
     }
+    return observed;
   }
 
   /** Fire night-rate started/ended triggers for Economy 7 tariffs. */

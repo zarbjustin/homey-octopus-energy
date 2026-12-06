@@ -121,6 +121,8 @@ interface IntegrationDiagnostic {
   lastSkip?: string;
 }
 
+const MONTHLY_COST_INTERVAL_MS = 2 * 3600_000;
+
 /**
  * Shared base for the electricity and gas meter devices. Owns the API clients,
  * the refresh schedule, and the common price / standing-charge / balance logic.
@@ -531,7 +533,8 @@ export class OctopusMeterDevice extends Homey.Device {
       // Direct age comparison against maxAgeMs, consistent with the device-level
       // `stale` flag (do NOT reuse isStale(), which doubles the cadence).
       let state: FreshnessState = 'unknown';
-      if (ageMs !== null) state = ageMs > maxAgeMs ? 'stale' : 'current';
+      const sourceMaxAge = area === 'monthly_cost' ? Math.max(maxAgeMs, MONTHLY_COST_INTERVAL_MS) : maxAgeMs;
+      if (ageMs !== null) state = ageMs > sourceMaxAge ? 'stale' : 'current';
       // A positively identified coverage gap invalidates the latest cost now,
       // even if another source succeeded or its old timestamp is still young.
       if (d.coverageUnavailable && ageMs !== null) state = 'stale';
@@ -902,17 +905,18 @@ export class OctopusMeterDevice extends Homey.Device {
     let ok = false;
     let priceOk = false;
     let firstErr: unknown = null;
-    const run = async (label: string, area: string, fn: () => Promise<void>): Promise<boolean> => {
+    const run = async (label: string, area: string, fn: () => Promise<boolean | void>): Promise<boolean> => {
       if (!this.backgroundRecovery().allowed(area)) {
         const blocked = this.backgroundRecovery().state(area);
         if (!firstErr) firstErr = new OctopusApiError(blocked?.status ?? 0, 'Background recovery paused');
         return false;
       }
       try {
-        await fn();
+        const observed = await fn();
         if (this.isStaleRefresh(generation)) return false;
         this.backgroundRecovery().success(area);
-        this.recordIntegrationDiagnostic(area);
+        this.recordRefreshResult(area, observed);
+        if (observed === false) return false;
         ok = true;
         return true;
       } catch (err) {
@@ -982,10 +986,10 @@ export class OctopusMeterDevice extends Homey.Device {
     if (!this.backgroundRecovery().allowed(area)) return;
     const generation = this.refreshGeneration;
     try {
-      await fn();
+      const observed = await fn();
       if (this.isStaleRefresh(generation)) return;
       this.backgroundRecovery().success(area);
-      this.recordIntegrationDiagnostic(area);
+      this.recordRefreshResult(area, observed);
     } catch (err) {
       if (this.isStaleRefresh(generation)) return;
       this.backgroundRecovery().failure(area, err);
@@ -995,6 +999,15 @@ export class OctopusMeterDevice extends Homey.Device {
         return;
       }
       this.error(`${label} failed:`, this.redactedError(err));
+    }
+  }
+
+  /** An empty consumption response is a completed attempt without a new observation. */
+  private recordRefreshResult(area: string, observed: unknown): void {
+    if (observed === false) {
+      this.diagnosticUpdates[area] = { ...this.diagnosticUpdates[area], lastAttempt: new Date().toISOString() };
+    } else {
+      this.recordIntegrationDiagnostic(area);
     }
   }
 
@@ -1210,8 +1223,8 @@ export class OctopusMeterDevice extends Homey.Device {
 
   /** Hook for subclasses to add fuel-specific refresh work (e.g. consumption).
    *  `generation` is the refresh generation for stale-write fencing (BL-08). */
-  protected async refreshExtra(generation: number): Promise<void> {
-    await this.refreshConsumption(generation);
+  protected async refreshExtra(generation: number): Promise<boolean> {
+    return this.refreshConsumption(generation);
   }
 
   /**
@@ -1221,18 +1234,18 @@ export class OctopusMeterDevice extends Homey.Device {
    *  - a monotonic cumulative total for Homey Energy (meter_power).
    * Octopus consumption typically lags real time by up to ~24 hours.
    */
-  protected async refreshConsumption(generation: number): Promise<void> {
+  protected async refreshConsumption(generation: number): Promise<boolean> {
     const s = this.store();
-    if (!s.mpxn || !s.serial) return;
+    if (!s.mpxn || !s.serial) return false;
     const hasUsage = this.hasCapability('octopus_usage_today');
     const costCap = this.costCapability();
     const hasCost = this.hasCapability(costCap);
     const meterCap = this.energyMeterCapability();
     const hasMeter = Boolean(meterCap) && this.hasCapability(meterCap as string);
-    if (!hasUsage && !hasCost && !hasMeter) return;
+    if (!hasUsage && !hasCost && !hasMeter) return false;
 
     const now = new Date();
-    const lastEndIso: string | null = this.getStoreValue('lastConsumptionEnd');
+    const lastEndIso = this.cumulativeState().cursorIso;
     const historyFrom = new Date(now.getTime() - 30 * 3600_000);
     const fetchFrom = lastEndIso
       ? new Date(Math.min(new Date(lastEndIso).getTime(), historyFrom.getTime()))
@@ -1243,7 +1256,7 @@ export class OctopusMeterDevice extends Homey.Device {
       period_to: now.toISOString(),
       order_by: 'period',
     });
-    if (!records.length) return;
+    if (!records.length) return false;
 
     const sorted = [...records].sort(
       (a, b) => new Date(a.interval_start).getTime() - new Date(b.interval_start).getTime(),
@@ -1296,6 +1309,7 @@ export class OctopusMeterDevice extends Homey.Device {
     // Let the existing meter_data diagnostics/freshness path retain the failed
     // attempt, rather than treating a retained last-known cost as fresh.
     if (pricingError) throw pricingError;
+    return true;
   }
 
   /**
@@ -1342,47 +1356,30 @@ export class OctopusMeterDevice extends Homey.Device {
     }
   }
 
-  /**
-   * Serialise the cumulative-meter read-modify-write so overlapping refreshes
-   * (e.g. after a watchdog-forced reset) can never interleave and double-count.
-   *
-   * Correctness rests on two things, not on timing:
-   *  - a per-device commit queue (`cumulativeCommit`) runs commits strictly one
-   *    at a time, so there is no interleaving between the cursor read and the
-   *    awaited writes; and
-   *  - the cursor and prior total are re-read INSIDE the critical section, so a
-   *    later commit always sees an earlier one's advance and adds only genuinely
-   *    new records (an already-applied window collapses to a no-op).
-   *
-   * The generation check is a cheap early-out for a superseded refresh; the
-   * re-read guarantees no double-count even if it slips through. The cursor is
-   * written before the total so an interrupted commit under-counts (loses a
-   * delta, recovered next cycle) rather than double-counting.
-   *
-   * Liveness vs correctness (deliberate): the commit is STRICTLY serialised and
-   * not force-released on a timeout. Homey store/capability writes cannot be
-   * cancelled, so releasing the queue while a write is still pending would let a
-   * delayed write land after a newer commit and corrupt a billing-relevant
-   * monotonic meter. We therefore favour write-order correctness. This is safe
-   * in practice because the realistic hang vector is the NETWORK consumption
-   * fetch, which happens BEFORE this mutex and is already bounded by the refresh
-   * watchdog; the writes inside the mutex are local persistence and settle
-   * immediately. A (theoretical) hung local write would pause only cumulative
-   * updates — never corrupt them.
-   */
+  private cumulativeState(): { cursorIso: string | null; cumulative: number | null } {
+    const checkpoint = this.getStoreValue('cumulativeCheckpointV1');
+    if (checkpoint != null) {
+      if (typeof checkpoint.cursorIso !== 'string' || !Number.isFinite(Date.parse(checkpoint.cursorIso))
+        || !Number.isFinite(checkpoint.cumulative)) throw new Error('Invalid cumulative meter checkpoint.');
+      return checkpoint;
+    }
+    // Upgrade in place on the first new interval. Existing meters retain their original units and total.
+    const legacyTotal = this.getStoreValue('cumulativeMeter');
+    const cumulative = legacyTotal == null ? null : Number(legacyTotal);
+    if (cumulative !== null && !Number.isFinite(cumulative)) throw new Error('Invalid legacy cumulative meter total.');
+    return { cursorIso: this.getStoreValue('lastConsumptionEnd') ?? null, cumulative };
+  }
+
+  /** Re-read inside the per-device queue and persist the cursor and total in one store write.
+   * The capability is a projection; replay after a restart can safely publish the committed total. */
   private commitCumulative(sorted: ConsumptionRecord[], meterCap: string, generation: number): Promise<void> {
     const run = async (): Promise<void> => {
       if (this.isStaleRefresh(generation)) return;
-      const persistedEnd: string | null = this.getStoreValue('lastConsumptionEnd');
-      const priorCumulative = Number(this.getStoreValue('cumulativeMeter')) || 0;
-      const update = computeCumulativeUpdate(sorted, persistedEnd, priorCumulative, (raw) => this.toMeterUnit(raw));
-      if (update) {
-        await this.setStoreValue('lastConsumptionEnd', update.cursorIso);
-        await this.setStoreValue('cumulativeMeter', update.cumulative);
-        await this.setCapabilityValue(meterCap, update.cumulative).catch(this.error);
-      } else if (this.getStoreValue('cumulativeMeter') != null) {
-        await this.setCapabilityValue(meterCap, Number(this.getStoreValue('cumulativeMeter'))).catch(this.error);
-      }
+      const state = this.cumulativeState();
+      const update = computeCumulativeUpdate(sorted, state.cursorIso, state.cumulative ?? 0, (raw) => this.toMeterUnit(raw));
+      if (update) await this.setStoreValue('cumulativeCheckpointV1', update);
+      const total = update?.cumulative ?? state.cumulative;
+      if (total !== null) await this.setCapabilityValue(meterCap, total).catch(this.error);
     };
     // Chain onto the queue (running on both fulfil and reject so one failed
     // commit does not block the next), and keep the stored tail non-rejecting.
@@ -2722,12 +2719,12 @@ export class OctopusMeterDevice extends Homey.Device {
   }
 
   /** Compute month-to-date and projected monthly cost (incl. standing charge). */
-  protected async refreshMonthlyCost(generation?: number): Promise<void> {
+  protected async refreshMonthlyCost(generation?: number): Promise<boolean> {
     const monthCap = this.monthCostCapability();
-    if (!this.hasCapability(monthCap)) return;
+    if (!this.hasCapability(monthCap)) return false;
     const s = this.store();
-    if (!s.mpxn || !s.serial || !s.productCode || !s.tariffCode) return;
-    if (Date.now() - this.lastMonthlyRefresh < 2 * 3600_000) return;
+    if (!s.mpxn || !s.serial || !s.productCode || !s.tariffCode) return false;
+    if (Date.now() - this.lastMonthlyRefresh < MONTHLY_COST_INTERVAL_MS) return false;
 
     const now = new Date();
     const monthStart = this.localMonthStart();
@@ -2745,10 +2742,10 @@ export class OctopusMeterDevice extends Homey.Device {
         ? this.client.standingCharges(s.fuel, s.productCode, s.tariffCode, window)
         : Promise.resolve([] as typeof this.standingRates),
     ]);
-    if (!records.length) return;
+    if (!records.length) return false;
     // A superseding refresh may have started during the fetch above; do not let
     // this stale generation overwrite a newer summary (BL-08 / S60 step 3).
-    if (this.supersededDuringReporting(generation)) return;
+    if (this.supersededDuringReporting(generation)) return false;
 
     // For IOG (and any single-register import meter whose public REST feed is
     // empty), price history from the authoritative live series instead of £0.
@@ -2797,6 +2794,7 @@ export class OctopusMeterDevice extends Homey.Device {
 
     await this.refreshDayBreakdown(records, dayRatesForCost, nightRates, standingHistory, generation);
     this.lastMonthlyRefresh = Date.now();
+    return true;
   }
 
   /**

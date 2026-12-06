@@ -1,10 +1,13 @@
 # Roadmap After v1.0.44 Test
 
-Last updated: 22 November 2026
+Last updated: 5 December 2026
 
 ## Current Status and Direction
 
 Current next actions supersede historical candidate/deploy/reply notes below:
+
+Review the local Sprint 2 meter checkpoint and freshness fixes before any
+installation. Historical undercounts, if present, require separate evidence.
 
 The Octopus Go candidate is installed on the selected Pro. Homey reports
 current Go rates and lists the Electricity Prices widget and its dashboard
