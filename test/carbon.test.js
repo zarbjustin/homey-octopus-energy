@@ -20,11 +20,7 @@ test('greenest-now does not borrow a future point or accept an incomplete/invali
 
 test('CarbonClient does not coerce empty, boolean or negative intensities to useful readings', async (t) => {
   for (const forecast of ['', false, null, -1]) {
-    t.mock.method(globalThis, 'fetch', async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ data: [{ from: '2026-10-05T00:00:00Z', to: '2026-10-05T00:30:00Z', intensity: { forecast } }] }),
-    }));
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [{ from: '2026-10-05T00:00:00Z', to: '2026-10-05T00:30:00Z', intensity: { forecast } }] }));
     assert.equal(await new c.CarbonClient().getCurrent(), null);
   }
 });
@@ -58,23 +54,19 @@ test('isGreenestNow compares the current point to the forward window', () => {
 
 test('CarbonClient drops forecast rows with no intensity instead of inventing zero', async () => {
   const originalFetch = global.fetch;
-  global.fetch = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      data: [
-        {
-          from: '2026-07-25T00:00:00Z',
-          to: '2026-07-25T00:30:00Z',
-          intensity: {},
-        },
-        {
-          from: '2026-07-25T00:30:00Z',
-          to: '2026-07-25T01:00:00Z',
-          intensity: { forecast: 80, index: 'low' },
-        },
-      ],
-    }),
+  global.fetch = async () => Response.json({
+    data: [
+      {
+        from: '2026-07-25T00:00:00Z',
+        to: '2026-07-25T00:30:00Z',
+        intensity: {},
+      },
+      {
+        from: '2026-07-25T00:30:00Z',
+        to: '2026-07-25T01:00:00Z',
+        intensity: { forecast: 80, index: 'low' },
+      },
+    ],
   });
   try {
     const result = await new c.CarbonClient('https://example.invalid').getForecast();

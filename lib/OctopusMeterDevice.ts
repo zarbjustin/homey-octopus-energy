@@ -4,7 +4,10 @@ import Homey from 'homey';
 import { OctopusClient, FuelType, OctopusApiError } from './OctopusClient';
 import { BackgroundRecovery } from './BackgroundRecovery';
 import { buildPriceWidgetDay } from './pricing/widgetDay';
-import { KrakenClient, AccountIogTariff, IogResolveDiagnostic } from './KrakenClient';
+import { ResponseLimitError } from './http';
+import {
+  KrakenClient, AccountIogTariff, IogResolveDiagnostic, SupersededAccountRequestError,
+} from './KrakenClient';
 import { isBudgetError } from './KrakenBudget';
 import { opaqueKeyMigrating, opaqueKey } from './diagnosticsKey';
 import { FreshnessState } from './freshness';
@@ -66,6 +69,11 @@ import {
 // Re-exported for backward compatibility with existing importers/tests.
 export { refreshHealthDecision };
 export type { RefreshHealthDecision };
+
+function mustStopPriceRecovery(err: unknown): boolean {
+  return err instanceof ResponseLimitError || err instanceof SyntaxError || err instanceof SupersededAccountRequestError
+    || isBudgetError(err) || (err as { status?: number })?.status === 429;
+}
 
 export interface MeterStore {
   apiKey: string;
@@ -270,7 +278,8 @@ export class OctopusMeterDevice extends Homey.Device {
 
   protected buildClients(): void {
     const { apiKey, accountNumber } = this.store();
-    this.client = new OctopusClient({ apiKey });
+    if (this.client) this.refreshGeneration += 1; // Fence a refresh still using the previous credentials.
+    this.client = new OctopusClient({ apiKey, accountNumber });
     const app = this.homey.app as Homey.App & {
       getKrakenClient?(key: string, account: string): KrakenClient;
     };
@@ -1090,14 +1099,18 @@ export class OctopusMeterDevice extends Homey.Device {
     if (s.fuel === 'electricity' && !s.isExport && this.isIntelligentGoTariff()) return false;
     const now = Date.now();
     if (!force && now - this.lastTariffCheck < 12 * 3600_000) return false;
-    const meters = await this.client.discoverMeters(s.accountNumber);
+    const { client } = this;
+    const meters = await client.discoverMeters(s.accountNumber);
+    this.assertCurrentClient(client);
     this.lastTariffCheck = now;
     const match = meters.find((m) => m.mpxn === s.mpxn && m.serial === s.serial
       && m.fuel === s.fuel && m.isExport === s.isExport);
     if (match && match.tariffCode && match.tariffCode !== s.tariffCode) {
       const oldT = s.tariffCode ?? 'unknown';
       await this.setStoreValue('tariffCode', match.tariffCode);
+      this.assertCurrentClient(client);
       await this.setStoreValue('productCode', match.productCode);
+      this.assertCurrentClient(client);
       // The previous tariff's cached prices cannot describe the new agreement.
       this.rates = [];
       this.nightRates = [];
@@ -1106,6 +1119,7 @@ export class OctopusMeterDevice extends Homey.Device {
       this.lastStandingRefresh = 0;
       this.lastMonthlyRefresh = 0;
       await this.ensureRegisterCapabilities().catch((err) => this.error(err));
+      this.assertCurrentClient(client);
       const state = { deviceId: this.getData().id, old: oldT, new: match.tariffCode };
       this.fireAppTrigger('tariff_changed', { old: oldT, new: match.tariffCode }, state);
       if (this.notifyEnabled('notify_tariff_change', true)) {
@@ -1154,6 +1168,7 @@ export class OctopusMeterDevice extends Homey.Device {
    * working variant was found and applied.
    */
   private async tryProductVariantRecovery(): Promise<boolean> {
+    const { client } = this;
     const s = this.store();
     if (!s.productCode || !s.tariffCode) return false;
     const region = regionFromTariff(s.tariffCode);
@@ -1163,19 +1178,25 @@ export class OctopusMeterDevice extends Homey.Device {
     try {
       candidate = await this.client.tariffCodeForProduct(s.productCode, s.fuel, region, registers);
     } catch (err) {
+      this.assertCurrentClient(client);
+      if (mustStopPriceRecovery(err)) throw err;
       this.error('Product-variant lookup failed during price recovery:', err);
       return false;
     }
+    this.assertCurrentClient(client);
     if (!candidate || candidate === s.tariffCode) return false;
     const previous = s.tariffCode;
     await this.setStoreValue('tariffCode', candidate);
+    this.assertCurrentClient(client);
     try {
       await this.refreshPrices();
       this.log('Price-gap recovery: switched to a product-derived tariff variant and recovered the current price.');
       return true;
     } catch (retryErr) {
+      this.assertCurrentClient(client);
       // Never persist an unverified guess — restore the original stored code.
       await this.setStoreValue('tariffCode', previous).catch((error) => this.error(error));
+      if (mustStopPriceRecovery(retryErr)) throw retryErr;
       this.error('Product-derived tariff variant did not resolve the price gap; reverted.', retryErr);
       return false;
     }
@@ -1480,7 +1501,12 @@ export class OctopusMeterDevice extends Homey.Device {
     return { period_from: from.toISOString(), period_to: to.toISOString() };
   }
 
+  private assertCurrentClient(client: OctopusClient): void {
+    if (this.client !== client) throw new SupersededAccountRequestError();
+  }
+
   protected async refreshPrices(): Promise<void> {
+    const { client } = this;
     const s = this.store();
     if (!s.productCode || !s.tariffCode) return;
 
@@ -1495,12 +1521,14 @@ export class OctopusMeterDevice extends Homey.Device {
       s.tariffCode,
       this.periodWindow(),
     );
+    this.assertCurrentClient(client);
     const primaryRates = rates;
     let current = rateAt(rates);
     let rateSource: 'rest' | 'iog-fallback' | 'unknown' = current ? 'rest' : 'unknown';
     let fallbackRates: Rate[] | null = null;
     if (!current) {
       fallbackRates = await this.client.latestStandardUnitRates(s.fuel, s.productCode, s.tariffCode);
+      this.assertCurrentClient(client);
       const fallback = rateAt(fallbackRates);
       if (fallback) {
         rates = fallbackRates;
@@ -1518,9 +1546,11 @@ export class OctopusMeterDevice extends Homey.Device {
         this.log('Price-gap recovery: using the account IOG household base schedule.');
       }
     }
+    this.assertCurrentClient(client);
     this.rates = rates;
     this.rateSource = rateSource;
     await this.onRatesUpdated();
+    this.assertCurrentClient(client);
     if (!current) {
       this.logPriceGapDiagnostic(s, primaryRates, fallbackRates);
       throw new Error('Octopus returned no rate covering the current time.');
@@ -1528,6 +1558,7 @@ export class OctopusMeterDevice extends Homey.Device {
     const value = Number(valueOf(current, this.vatInc()).toFixed(4));
     this.currentPrice = value;
     await this.setCapabilityValue('measure_octopus_price', value).catch(this.error);
+    this.assertCurrentClient(client);
     await this.onPriceUpdated(value, current);
   }
 
@@ -1537,6 +1568,7 @@ export class OctopusMeterDevice extends Homey.Device {
    * household 23:30-05:30 schedule. Device and settlement prices stay separate.
    */
   private async intelligentGoBaseRates(): Promise<Rate[] | null> {
+    const { client } = this;
     const s = this.store();
     if (s.fuel !== 'electricity' || s.isExport || !s.accountNumber || !s.tariffCode || !s.productCode
       || !this.isIntelligentGoTariff()) return null;
@@ -1545,6 +1577,7 @@ export class OctopusMeterDevice extends Homey.Device {
     const priorProduct = `${s.productCode ?? ''}`.toUpperCase();
     try {
       const tariff = await this.activeIogTariff();
+      this.assertCurrentClient(client);
       if (!tariff) return null;
       // Adopt the live code first (fixes a stale stored code for ALL typenames),
       // then only synthesise a schedule when the agreement carries an
@@ -1552,6 +1585,7 @@ export class OctopusMeterDevice extends Homey.Device {
       // types we deliberately do NOT fabricate a day/night schedule — adoption
       // lets the authoritative REST half-hourly rows recover.
       await this.maybeAdoptIogAgreement(tariff);
+      this.assertCurrentClient(client);
       // FIRST-CLASS PRICE SOURCE: a HalfHourlyTariff agreement carries its own
       // authoritative half-hourly rows (like Agile REST rows). IOG is frequently
       // published this way with an EMPTY REST feed, so these rows are the only
@@ -1625,6 +1659,7 @@ export class OctopusMeterDevice extends Homey.Device {
               return restRates;
             }
           } catch (err) {
+            if (mustStopPriceRecovery(err)) throw err;
             this.log('Price-gap recovery: REST retry on the adopted IOG code was unavailable.');
           }
         }
@@ -1634,6 +1669,7 @@ export class OctopusMeterDevice extends Homey.Device {
       const { from, to } = this.iogScheduleWindow();
       return synthesiseIogDayNightRates(tariff, from, to, (slotStart) => this.isIogNightTime(slotStart));
     } catch (err) {
+      if (mustStopPriceRecovery(err)) throw err;
       this.log('Intelligent Octopus Go account-rate fallback was unavailable.');
       return null;
     }
@@ -1647,6 +1683,7 @@ export class OctopusMeterDevice extends Homey.Device {
    * (see the IOG guard in checkTariffChange), so REST cannot revert this.
    */
   private async maybeAdoptIogAgreement(tariff: AccountIogTariff): Promise<void> {
+    const { client } = this;
     const s = this.store();
     if (s.fuel !== 'electricity' || s.isExport || !this.isIntelligentGoTariff()) return;
     if (tariff.resolvedVia !== 'fallback') return;
@@ -1655,14 +1692,18 @@ export class OctopusMeterDevice extends Homey.Device {
     if (sameCode) return;
     try {
       await this.setStoreValue('tariffCode', tariff.tariffCode);
+      this.assertCurrentClient(client);
       await this.setStoreValue('productCode', tariff.productCode);
+      this.assertCurrentClient(client);
       this.lastStandingRefresh = 0;
       this.lastMonthlyRefresh = 0;
       await this.ensureRegisterCapabilities().catch((err) => this.error(err));
+      this.assertCurrentClient(client);
       const app = this.homey.app as Homey.App & { invalidateIogTariff?(a: string): void };
       app.invalidateIogTariff?.(s.accountNumber);
       this.log('Price-gap recovery: adopted the account IOG household tariff code (stored code was stale).');
     } catch (err) {
+      if (err instanceof SupersededAccountRequestError) throw err;
       this.error('Could not adopt the resolved IOG tariff code:', err);
     }
   }
@@ -1842,10 +1883,12 @@ export class OctopusMeterDevice extends Homey.Device {
   }
 
   protected async refreshTwoRegisterPrices(productCode: string, tariffCode: string): Promise<void> {
+    const { client } = this;
     let [day, night] = await Promise.all([
       this.client.registerUnitRates('day', productCode, tariffCode, this.periodWindow()),
       this.client.registerUnitRates('night', productCode, tariffCode, this.periodWindow()),
     ]);
+    this.assertCurrentClient(client);
     let dayRate = rateAt(day);
     let nightRate = rateAt(night);
     if (!dayRate || !nightRate) {
@@ -1858,23 +1901,28 @@ export class OctopusMeterDevice extends Homey.Device {
     }
     // Use the day rates for the headline price and cost approximation; the exact
     // day/night switch time is region-specific and set via device settings.
+    this.assertCurrentClient(client);
     this.rates = day;
     this.nightRates = night;
     this.rateSource = 'rest';
     await this.onRatesUpdated();
+    this.assertCurrentClient(client);
     if (!dayRate || !nightRate) {
       throw new Error('Octopus returned no current day/night register rate.');
     }
     if (dayRate && this.hasCapability('octopus_price_day')) {
       await this.setCapabilityValue('octopus_price_day', Number(valueOf(dayRate, this.vatInc()).toFixed(2))).catch(this.error);
     }
+    this.assertCurrentClient(client);
     if (nightRate && this.hasCapability('octopus_price_night')) {
       await this.setCapabilityValue('octopus_price_night', Number(valueOf(nightRate, this.vatInc()).toFixed(2))).catch(this.error);
     }
+    this.assertCurrentClient(client);
     const currentRate = this.isNightTime(new Date().toISOString()) ? nightRate : dayRate;
     const value = Number(valueOf(currentRate, this.vatInc()).toFixed(4));
     this.currentPrice = value;
     await this.setCapabilityValue('measure_octopus_price', value).catch(this.error);
+    this.assertCurrentClient(client);
     await this.onPriceUpdated(value, currentRate);
   }
 
@@ -2988,7 +3036,9 @@ export class OctopusMeterDevice extends Homey.Device {
     const s = this.store();
     if (!s.productCode || !s.tariffCode) return;
     if (this.standingRates.length && Date.now() - this.lastStandingRefresh < 6 * 3600_000) return;
-    const charges = await this.client.standingCharges(s.fuel, s.productCode, s.tariffCode);
+    const { client } = this;
+    const charges = await client.standingCharges(s.fuel, s.productCode, s.tariffCode);
+    this.assertCurrentClient(client);
     this.standingRates = charges;
     const current = rateAt(charges);
     if (!current || !Number.isFinite(valueOf(current, this.vatInc()))) {
@@ -2998,6 +3048,7 @@ export class OctopusMeterDevice extends Homey.Device {
     if (current) {
       const value = Number(valueOf(current, this.vatInc()).toFixed(4));
       await this.setCapabilityValue('octopus_standing_charge', value).catch(this.error);
+      this.assertCurrentClient(client);
       if (this.previousStanding !== null && value !== this.previousStanding) {
         this.fireAppTrigger('standing_charge_changed', { charge: value }, { deviceId: this.getData().id });
       }
@@ -3006,14 +3057,17 @@ export class OctopusMeterDevice extends Homey.Device {
   }
 
   protected async refreshBalance(): Promise<void> {
+    const { client } = this;
     const { apiKey, accountNumber } = this.store();
     if (!apiKey || !accountNumber) return;
     const app = this.homey.app as Homey.App & { getCachedBalance?(a: string, b: string): Promise<number> };
     const raw = app.getCachedBalance
       ? await app.getCachedBalance(apiKey, accountNumber)
       : await this.kraken.getBalance(accountNumber);
+    this.assertCurrentClient(client);
     const balance = Number(raw.toFixed(2));
     await this.setCapabilityValue('measure_octopus_balance', balance).catch(this.error);
+    this.assertCurrentClient(client);
     const prev = this.currentBalance;
     this.currentBalance = balance;
     if (prev !== null && balance !== prev) {

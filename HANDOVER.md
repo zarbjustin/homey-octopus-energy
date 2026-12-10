@@ -1,6 +1,6 @@
 # Project Handover
 
-Last updated: 6 December 2026
+Last updated: 10 December 2026
 
 > **AI/LLM takeover:** start with [`docs/ai-handover.md`](docs/ai-handover.md), then read
 > [`AGENTS.md`](AGENTS.md), [`docs/roadmap-next.md`](docs/roadmap-next.md), and
@@ -9,6 +9,12 @@ Last updated: 6 December 2026
 > in the current takeover or roadmap documents.
 
 ## Current state
+
+- **10 December 2026 — Sprint 4 offline candidate.** Added response and pagination
+  limits, provider cooldown handling and stale-request protection for account
+  balance and tariff updates. The suite passed all 843 tests, including a
+  25,001-interval consumption backfill and both completion orders after key
+  rotation. Based on Sprint 3 merge `5571818` (PR #74). Homey acceptance is open.
 
 - **6 December 2026 — Intelligent Go Boost and Cancel, local candidate.**
   Target-specific Flow cards bind to the selected linked device. The control

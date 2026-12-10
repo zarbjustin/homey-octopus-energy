@@ -1,12 +1,13 @@
 # Roadmap After v1.0.44 Test
 
-Last updated: 6 December 2026
+Last updated: 10 December 2026
 
 ## Current Status and Direction
 
 Current next actions supersede historical candidate/deploy/reply notes below:
 
-Review the Sprint 3 Boost and Cancel candidate. A later authorised Intelligent
+Review the Sprint 4 API read limits, throttling and credential-change protections
+on the local branch. Sprint 3 merged in PR #74. A later authorised Intelligent
 Go test should verify the named target in Homey’s Flow editor and compare the
 provider-confirmed result with the physical charger. Sprint 2 has merged in
 PR #73. Capture meter totals and timestamps before any installation to assess

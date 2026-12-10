@@ -1,6 +1,6 @@
 'use strict';
 
-import { withResponseTimeout } from './http';
+import { parseRetryAfter, readJson, withResponseTimeout } from './http';
 
 /**
  * Minimal Octopus "Kraken" GraphQL client.
@@ -38,6 +38,12 @@ export class KrakenApiError extends Error {
     this.name = 'KrakenApiError';
   }
 
+}
+
+export class SupersededAccountRequestError extends Error {
+  constructor() {
+    super('Account data request superseded.');
+  }
 }
 
 export class KrakenFieldError extends Error {
@@ -281,11 +287,10 @@ export class KrakenClient {
             // Rate limited: open the account backoff gate and stop — do NOT retry
             // inline (that only deepens the throttling).
             const retry = res.headers.get('retry-after');
-            const retryAfterMs = retry && /^\d+$/.test(retry) ? Number(retry) * 1000
-              : Math.max(0, Date.parse(retry || '') - Date.now());
+            const retryAfterMs = parseRetryAfter(retry);
             bucket.penalise(retryAfterMs);
             throw new KrakenApiError(429, 'Kraken rate limited (429)',
-              Number.isFinite(retryAfterMs) ? retryAfterMs : undefined);
+              retryAfterMs);
           }
           if (res.status >= 500) {
             throw new KrakenApiError(res.status, `Transient Kraken error ${res.status}`);
@@ -293,18 +298,22 @@ export class KrakenClient {
           if (!res.ok) {
             throw new KrakenApiError(res.status, `Kraken request failed (${res.status}).`);
           }
-          const json = await res.json() as GraphQLResponse<T>;
+          const { value: json } = await readJson<GraphQLResponse<T>>(res, 2 * 1024 * 1024);
+          if (!json || typeof json !== 'object' || Array.isArray(json)
+            || (!('data' in json) && !json.errors?.length)
+            || (json.errors != null && (!Array.isArray(json.errors) || json.errors.some((e) => typeof e?.message !== 'string')))) {
+            throw new SyntaxError('Invalid Kraken response.');
+          }
           // Kraken can throttle a resolver inside HTTP 200 (including token
           // acquisition). Classify BEFORE reward/auth retry/partial-data handling
           // so every caller shares the same cooldown and no inline retry escapes it.
           if (json.errors?.some((error) => error.extensions?.errorCode === 'KT-CT-1199'
             || /^(too many requests|rate limit exceeded)[.!]?$/i.test(error.message.trim()))) {
             const retry = res.headers.get('retry-after');
-            const retryAfterMs = retry && /^\d+$/.test(retry) ? Number(retry) * 1000
-              : Math.max(0, Date.parse(retry || '') - Date.now());
+            const retryAfterMs = parseRetryAfter(retry);
             bucket.penalise(retryAfterMs);
             throw new KrakenApiError(429, 'Kraken rate limited (429)',
-              Number.isFinite(retryAfterMs) ? retryAfterMs : undefined);
+              retryAfterMs);
           }
           bucket.reward();
           return json;

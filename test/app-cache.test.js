@@ -316,3 +316,45 @@ test('repair propagation uses the quiet reloadCredentials path with no refresh b
   assert.equal(refreshed, false, 'no per-sibling refresh burst');
   assert.equal(appliedHeavy, false, 'the heavy applyCredentials path is not used for siblings');
 });
+
+for (const source of ['balance', 'tariff']) {
+  for (const first of ['old', 'new']) {
+    test(`${source}: rotating a key while a read is pending keeps the new result when ${first} completes first`, async (t) => {
+      const app = new OctopusEnergyApp();
+      const before = source === 'balance' ? 1 : null;
+      const after = source === 'balance' ? 2 : { tariffCode: 'tariff', dayRate: 21, nightRate: 7 };
+      const pending = [];
+      const diagnostics = [];
+      const read = source === 'balance'
+        ? (key) => app.getCachedBalance(key, 'A-SYNTHETIC')
+        : (key) => app.getCachedIogTariff(key, 'A-SYNTHETIC', 'tariff', 'product', (d) => diagnostics.push(d));
+      const method = source === 'balance' ? 'getBalance' : 'getActiveIogTariff';
+      t.mock.method(KrakenClient.prototype, method, (...args) => new Promise((resolve) => {
+        pending.push((value) => {
+          if (source === 'tariff') args[3]({ exactMatchFound: value !== null });
+          resolve(value);
+        });
+      }));
+      const oldRead = assert.rejects(read('old'), /superseded/);
+      const newRead = read('new');
+      assert.equal(pending.length, 2, 'new key starts its own request');
+      if (first === 'old') {
+        pending[0](before);
+        await oldRead;
+      }
+      pending[1](after);
+      // If the old request cleared the new in-flight slot this creates a third request.
+      const joined = read('new');
+      assert.equal(pending.length, 2);
+      assert.equal(await newRead, after);
+      assert.equal(await joined, after);
+      if (first === 'new') {
+        pending[0](before);
+        await oldRead;
+      }
+      assert.equal(await read('new'), after);
+      assert.equal(pending.length, 2);
+      assert.deepEqual(diagnostics, source === 'tariff' ? [{ exactMatchFound: true }, { exactMatchFound: true }] : []);
+    });
+  }
+}

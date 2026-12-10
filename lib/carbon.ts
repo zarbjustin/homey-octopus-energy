@@ -1,6 +1,8 @@
 'use strict';
 
-import { withResponseTimeout } from './http';
+import {
+  parseRetryAfter, readJson, ResponseLimitError, withResponseTimeout,
+} from './http';
 
 /**
  * National Grid Carbon Intensity API client + pure helpers.
@@ -100,6 +102,8 @@ export class CarbonClient {
 
   private readonly baseUrl: string;
 
+  private retryAt = 0;
+
   constructor(baseUrl: string = BASE_URL) {
     this.baseUrl = baseUrl;
   }
@@ -107,17 +111,23 @@ export class CarbonClient {
   private async request(path: string): Promise<unknown> {
     let lastError: unknown;
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (Date.now() < this.retryAt) throw new Error('Carbon API rate limited (429).');
       try {
         return await withResponseTimeout(fetch, `${this.baseUrl}${path}`, {
           headers: { Accept: 'application/json' },
         }, 15_000, async (response) => {
-          if (response.status === 429 || response.status >= 500) {
+          if (response.status === 429) {
+            const delay = parseRetryAfter(response.headers.get('retry-after'));
+            this.retryAt = Math.max(this.retryAt, Date.now() + Math.max(60_000, delay ?? 0));
+            throw new Error('Carbon API rate limited (429).');
+          }
+          if (response.status >= 500) {
             throw new Error(`Transient Carbon API error ${response.status}`);
           }
-          return response.ok ? response.json() : null;
+          return response.ok ? (await readJson<unknown>(response, 512 * 1024)).value : null;
         });
       } catch (err) {
-        if (err instanceof SyntaxError) throw err;
+        if (Date.now() < this.retryAt || err instanceof SyntaxError || err instanceof ResponseLimitError) throw err;
         lastError = err;
       }
       if (attempt < 2) {

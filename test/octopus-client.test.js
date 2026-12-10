@@ -6,12 +6,7 @@ const assert = require('node:assert');
 const { OctopusClient } = require('../.homeybuild/lib/OctopusClient.js');
 
 function jsonResponse(body) {
-  return {
-    ok: true,
-    status: 200,
-    json: async () => body,
-    text: async () => JSON.stringify(body),
-  };
+  return Response.json(body);
 }
 
 const ACCOUNT = {
@@ -164,29 +159,26 @@ test('API errors do not expose request URLs or response bodies', async () => {
   );
 });
 
-test('throttled requests accept Retry-After seconds and HTTP dates', async () => {
-  for (const retryAfter of ['0', new Date(Date.now() - 1000).toUTCString()]) {
+test('REST throttling defers the whole client to a later poll and honours both Retry-After formats', async (t) => {
+  const now = Date.parse('2026-12-10T09:00:00Z');
+  for (const retryAfter of ['600', new Date(now + 600_000).toUTCString()]) {
+    t.mock.method(Date, 'now', () => now);
     let calls = 0;
     const client = new OctopusClient({
-      apiKey: 'secret',
-      maxRetries: 2,
+      apiKey: 'synthetic',
       fetchImpl: async () => {
         calls += 1;
-        if (calls === 1) {
-          return {
-            ok: false,
-            status: 429,
-            headers: { get: (name) => (name.toLowerCase() === 'retry-after' ? retryAfter : null) },
-            json: async () => ({}),
-            text: async () => '',
-          };
-        }
-        return jsonResponse(ACCOUNT);
+        return calls === 1 ? new Response(null, { status: 429, headers: { 'retry-after': retryAfter } }) : Response.json(ACCOUNT);
       },
     });
-
-    assert.strictEqual((await client.getAccount('A-ABCD1234')).number, 'A-ABCD1234');
+    await assert.rejects(client.get('/first'), { status: 429, retryAfterMs: 600_000 });
+    Date.now.mock.mockImplementation(() => now + 599_000);
+    await assert.rejects(client.get('/second'), { status: 429, retryAfterMs: 1000 });
+    assert.strictEqual(calls, 1);
+    Date.now.mock.mockImplementation(() => now + 600_000);
+    assert.strictEqual((await client.get('/second')).number, ACCOUNT.number);
     assert.strictEqual(calls, 2);
+    t.mock.restoreAll();
   }
 });
 
@@ -210,12 +202,7 @@ test('only network failures and transient HTTP statuses are retried', async () =
     maxRetries: 3,
     fetchImpl: async () => {
       parseCalls += 1;
-      return {
-        ...jsonResponse(ACCOUNT),
-        json: async () => {
-          throw new SyntaxError('invalid JSON');
-        },
-      };
+      return new Response('invalid JSON: synthetic private data');
     },
   });
   await assert.rejects(() => parseClient.getAccount('A-ABCD1234'), /invalid JSON/);
