@@ -1,15 +1,19 @@
 # AI and LLM Handover
 
-Last updated: 5 December 2026. Authoritative current-state entry point. Older
+Last updated: 6 December 2026. Authoritative current-state entry point. Older
 candidate/next markers in historical records are not current instructions.
 
-## Sprint 2 meter reliability candidate
+## Intelligent Go Boost and Cancel
 
-The local `fix/consumption-checkpoint` branch carries forward each meter's stored
-total and interval cursor. It saves the pair in one device-store write on the
-next new interval. Empty consumption responses preserve the last successful
-meter and monthly-cost timestamps. Restart and freshness checks use synthetic
-data. The candidate awaits review and has only been tested offline.
+Sprint 3 is on the local `fix/confirm-boost-control` branch. Existing Boost and
+Cancel Flow cards accept a single linked EV or charger. Two additional cards
+let the owner select a device on multi-device accounts. Kraken must confirm
+the requested state for that device. A lost reply ends the Flow with an unknown
+outcome. The simulated charger covers both actions. A real charger and the Homey
+Flow editor still need separate acceptance before release.
+
+Sprint 2 meter checkpoints and consumption freshness merged in PR #73 as
+`6fa463c`. Hardware continuity has yet to be verified.
 
 ## Octopus Go tariff and widget candidate
 

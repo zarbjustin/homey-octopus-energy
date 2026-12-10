@@ -4,6 +4,18 @@
 
 This document captures durable constraints, root causes, and workflow gotchas that future maintainers and AI agents should reuse.
 
+## Intelligent Go control writes
+
+Device discovery and token acquisition can retry reads. Once a Boost or Cancel
+mutation has been sent, a transport or status error can arrive after the
+charger accepted the command. Send one mutation per Flow invocation. Check
+the echoed device ID and state. Cancel accepts the documented smart-control
+states for capable, in-progress or off. Check the device in Octopus after an
+unknown outcome. Discovery at execution time uses the shared Kraken budget.
+The picker uses the existing device cache and stores an account-bound opaque
+reference alongside the local display label. Octopus exposes the friendly
+name on its [smart-flex device interface](https://developer.octopus.energy/graphql/reference/interfaces/smartflexdeviceinterface/).
+
 ## Cumulative meter persistence
 
 Persist the running total and the end of its last counted interval together.

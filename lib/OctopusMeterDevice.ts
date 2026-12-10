@@ -1980,44 +1980,59 @@ export class OctopusMeterDevice extends Homey.Device {
     return this.homey.settings.get('enable_boost_control') === true;
   }
 
-  /** Resolve the smart-flex device to boost: prefer a boost-capable EV / charge
-   *  point, else the first EV / charger. Throws a clear error if none exists. */
-  private async resolveBoostDeviceId(): Promise<string> {
+  private boostTargets(devices: SmartFlexDevice[], accountNumber: string) {
+    return devices.filter((d) => d.typename === 'SmartFlexVehicle' || d.typename === 'SmartFlexChargePoint'
+      || (d.typename === 'SmartFlexDevice' && (d.category === 'EV' || d.category === 'CHARGE_POINT')))
+      .map((d) => {
+        const id = opaqueKey(this.homey, JSON.stringify([accountNumber, d.deviceId]));
+        const kind = d.category === 'EV' ? 'EV' : this.homey.__('boost.charge_point');
+        const name = d.name && d.name !== d.deviceId ? `${d.name} (${kind})` : kind;
+        return { deviceId: d.deviceId, id, name };
+      });
+  }
+
+  async getBoostTargetChoices(query: string): Promise<{ id: string; name: string }[]> {
+    if (!this.boostControlEnabled()) throw new Error(this.homey.__('error.boost_disabled'));
     const { apiKey, accountNumber } = this.store();
     const app = this.homey.app as Homey.App & {
-      getCachedDevices?(k: string, a: string): Promise<SmartFlexDevice[]>;
+      getCachedDevices(k: string, a: string): Promise<SmartFlexDevice[]>;
     };
-    const devices = (await app.getCachedDevices?.(apiKey, accountNumber)) ?? [];
-    const candidates = devices.filter((d) => d.category === 'EV' || d.category === 'CHARGE_POINT');
-    const boostable = candidates.find(
-      (d) => !!d.controlState && /BOOST|SMART_CONTROL/i.test(d.controlState),
-    );
-    const chosen = boostable ?? candidates[0];
-    if (!chosen) {
-      throw new Error(this.homey.__('error.no_iog_device'));
+    const devices = await app.getCachedDevices(apiKey, accountNumber);
+    const targets = this.boostTargets(devices, accountNumber);
+    const nameCounts = new Map<string, number>();
+    for (const target of targets) {
+      const label = target.name.toLowerCase();
+      nameCounts.set(label, (nameCounts.get(label) ?? 0) + 1);
     }
-    return chosen.deviceId;
+    const search = query.trim().toLowerCase();
+    const matches = targets.filter((d) => d.name.toLowerCase().includes(search));
+    const identifiable = matches.filter((d) => nameCounts.get(d.name.toLowerCase()) === 1);
+    if (matches.length && !identifiable.length) throw new Error(this.homey.__('error.boost_duplicate_names'));
+    return identifiable.map(({ id, name }) => ({ id, name }));
   }
 
-  /** Start an immediate EV BOOST (bump) charge (Intelligent Octopus Go). Requires
-   *  the user to have opted in to boost control. Returns the device's new state so
-   *  the caller can confirm the effect rather than assume success. */
-  async bumpCharge(): Promise<{ currentState: string | null }> {
-    if (!this.boostControlEnabled()) {
-      throw new Error(this.homey.__('error.boost_disabled'));
-    }
-    const deviceId = await this.resolveBoostDeviceId();
-    return this.kraken.updateBoostCharge(deviceId, 'BOOST');
+  private async controlBoost(action: 'BOOST' | 'CANCEL', target?: string): Promise<{ currentState: string }> {
+    if (!this.boostControlEnabled()) throw new Error(this.homey.__('error.boost_disabled'));
+    const client = this.kraken;
+    const { accountNumber } = this.store();
+    // Membership can change after the picker or the last scheduled poll.
+    const devices = await client.getDevices(accountNumber);
+    if (client !== this.kraken) throw new Error(this.homey.__('error.boost_target_unavailable'));
+    if (!this.boostControlEnabled()) throw new Error(this.homey.__('error.boost_disabled'));
+    const targets = this.boostTargets(devices, accountNumber);
+    if (!targets.length) throw new Error(this.homey.__('error.no_iog_device'));
+    if (target === undefined && targets.length > 1) throw new Error(this.homey.__('error.boost_target_required'));
+    const chosen = target === undefined ? targets[0] : targets.find((d) => d.id === target);
+    if (!chosen) throw new Error(this.homey.__('error.boost_target_unavailable'));
+    return client.updateBoostCharge(chosen.deviceId, action);
   }
 
-  /** Cancel an in-progress EV BOOST charge (Intelligent Octopus Go). Requires the
-   *  user to have opted in to boost control. */
-  async cancelBoost(): Promise<{ currentState: string | null }> {
-    if (!this.boostControlEnabled()) {
-      throw new Error(this.homey.__('error.boost_disabled'));
-    }
-    const deviceId = await this.resolveBoostDeviceId();
-    return this.kraken.updateBoostCharge(deviceId, 'CANCEL');
+  bumpCharge(target?: string): Promise<{ currentState: string }> {
+    return this.controlBoost('BOOST', target);
+  }
+
+  cancelBoost(target?: string): Promise<{ currentState: string }> {
+    return this.controlBoost('CANCEL', target);
   }
 
   /** Is `at` within the cheapest contiguous `durationHours` block of the next `withinHours`? */

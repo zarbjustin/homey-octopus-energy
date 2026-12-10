@@ -7,7 +7,13 @@
     "saving_session_started": "🐙 Octopus Saving Session is gestart — verminder je verbruik om OctoPoints te verdienen.",
     "free_electricity_started": "🐙 Octopus Power Up (gratis stroom) is gestart — gebruik nu apparaten om van de gratis stroom te profiteren."
   },
+  "boost": {
+    "charge_point": "Laadpunt"
+  },
   "error": {
+    "boost_target_required": "Er zijn meerdere EV’s of laadpunten gekoppeld. Gebruik de boostactie voor een geselecteerd apparaat.",
+    "boost_target_unavailable": "Kies in deze Flow opnieuw een gekoppelde EV of een laadpunt.",
+    "boost_duplicate_names": "Octopus heeft identieke apparaatnamen teruggegeven. Geef de apparaten verschillende namen voordat je een doel kiest.",
     "boost_disabled": "Boostregeling staat uit. Schakel deze in bij de app-instellingen nadat je de waarschuwing hebt gelezen.",
     "no_iog_device": "Geen Intelligent Octopus Go-apparaat (EV of laadpunt) gevonden op dit account."
   }

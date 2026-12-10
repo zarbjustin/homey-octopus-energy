@@ -255,10 +255,10 @@ export class KrakenClient {
     variables: Record<string, unknown>,
     url = this.url,
     priority: KrakenPriority = 'best',
+    maxAttempts = 3,
   ): Promise<GraphQLResponse<T>> {
     this.assertAllowedOrigin(url);
     const bucket = getBucket(this.accountKey);
-    const maxAttempts = 3;
     let lastErr: unknown;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       // Admit under the shared per-account budget. Non-core requests are skipped
@@ -1082,6 +1082,7 @@ export class KrakenClient {
           __typename
           id
           deviceType
+          name
           status { currentState }
         }
       }`;
@@ -1089,12 +1090,13 @@ export class KrakenClient {
     // on its own ("Device status could not be fetched") while the device list is
     // still returned. Opt in to partial success so that error does not sink the
     // whole dispatch poll; the device is kept (status → null) and classified by
-    // category. Any other shape (devices null/absent) still throws.
+    // category. A missing friendly name also leaves the device usable.
+    // Reject missing device lists and errors on identity or type.
     const data = await this.query<{ devices?: unknown }>(
       query, { accountNumber }, true, this.url, 'live',
       (d, errors) => Array.isArray((d as { devices?: unknown } | null)?.devices)
         && !!errors?.every((e) => e.message === 'Device status could not be fetched.'
-          || (e.path?.[0] === 'devices' && e.path?.includes('status'))),
+          || (e.path?.[0] === 'devices' && (e.path.includes('status') || e.path[2] === 'name'))),
     );
     if (!Array.isArray(data?.devices) || data.devices.some((d) => !d || typeof d.id !== 'string' || !d.id
       || (d.status?.currentState != null && typeof d.status.currentState !== 'string'))) {
@@ -1167,7 +1169,7 @@ export class KrakenClient {
    * `currentState` after the change (e.g. `BOOSTING`) so the caller can confirm
    * the effect rather than assume success.
    */
-  async updateBoostCharge(deviceId: string, action: 'BOOST' | 'CANCEL'): Promise<{ currentState: string | null }> {
+  async updateBoostCharge(deviceId: string, action: 'BOOST' | 'CANCEL'): Promise<{ currentState: string }> {
     const mutation = `
       mutation UpdateBoostCharge($deviceId: String!, $action: UpdateBoostChargeAction!) {
         updateBoostCharge(input: { deviceId: $deviceId, action: $action }) {
@@ -1175,9 +1177,35 @@ export class KrakenClient {
           status { currentState }
         }
       }`;
-    interface Resp { updateBoostCharge?: { status?: { currentState?: string } } }
-    const data = await this.query<Resp>(mutation, { deviceId, action }, true, this.url, 'core');
-    return { currentState: data?.updateBoostCharge?.status?.currentState ?? null };
+    interface Resp { updateBoostCharge?: { id?: string; status?: { currentState?: string } } }
+    const token = await this.getToken();
+    const headers = { 'Content-Type': 'application/json', Authorization: token };
+    const unknownOutcome = 'Boost control outcome unknown. Check the selected device in Octopus before trying again.';
+    // A lost response can follow a successful write. Bypass query's authentication
+    // replay and send the mutation once under the same account budget and timeout.
+    let response: GraphQLResponse<Resp>;
+    try {
+      response = await this.post<Resp>(headers, mutation, { deviceId, action }, this.url, 'core', 1);
+    } catch (err) {
+      if (isBudgetError(err)) throw err; // Admission failed before sending.
+      if (err instanceof KrakenApiError && err.status === 429) {
+        throw new KrakenApiError(429, `Octopus rate limit reached. ${unknownOutcome}`, err.retryAfterMs);
+      }
+      if (err instanceof KrakenApiError && err.status === 401 && this.token === token) this.token = null;
+      throw new Error(unknownOutcome);
+    }
+    if (response?.errors != null && !Array.isArray(response.errors)) throw new Error(unknownOutcome);
+    if (response?.errors?.length) {
+      if (this.token === token && response.errors.some((e) => e?.extensions?.errorCode === 'KT-CT-1124')) this.token = null;
+      throw new Error(unknownOutcome);
+    }
+    const device = response?.data?.updateBoostCharge;
+    const state = device?.status?.currentState;
+    if (device?.id !== deviceId || typeof state !== 'string') throw new Error(unknownOutcome);
+    const confirmed = action === 'BOOST' ? state === 'BOOSTING'
+      : ['SMART_CONTROL_CAPABLE', 'SMART_CONTROL_IN_PROGRESS', 'SMART_CONTROL_OFF'].includes(state);
+    if (!confirmed) throw new Error(unknownOutcome);
+    return { currentState: state };
   }
 
   /**

@@ -1,13 +1,16 @@
 # Roadmap After v1.0.44 Test
 
-Last updated: 5 December 2026
+Last updated: 6 December 2026
 
 ## Current Status and Direction
 
 Current next actions supersede historical candidate/deploy/reply notes below:
 
-Review the local Sprint 2 meter checkpoint and freshness fixes before any
-installation. Historical undercounts, if present, require separate evidence.
+Review the Sprint 3 Boost and Cancel candidate. A later authorised Intelligent
+Go test should verify the named target in Homey’s Flow editor and compare the
+provider-confirmed result with the physical charger. Sprint 2 has merged in
+PR #73. Capture meter totals and timestamps before any installation to assess
+continuity. Historical undercounts require separate evidence.
 
 The Octopus Go candidate is installed on the selected Pro. Homey reports
 current Go rates and lists the Electricity Prices widget and its dashboard

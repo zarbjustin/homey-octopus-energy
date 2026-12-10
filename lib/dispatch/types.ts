@@ -42,6 +42,8 @@ export type DeviceCategory =
 export interface SmartFlexDevice {
   /** Internal only — never logged/persisted. */
   deviceId: string;
+  /** Provider label for the local Flow target picker. */
+  name?: string;
   typename: string;
   category: DeviceCategory;
   controlState: string | null;
