@@ -533,3 +533,50 @@ test('intelligentGoBaseRates fails closed to null when an untrusted adopted code
   assert.equal(rates, null, 'no rows and no fabricated schedule → fail closed');
   assert.equal(store.tariffCode, 'E-1R-INTELLI-REAL-26-01-01-C', 'code still adopted for the next cycle');
 });
+
+test('late REST discovery and price reads cannot replace the tariff after the device client changes', async () => {
+  const device = Object.create(OctopusMeterDevice.prototype);
+  device.store = () => ({
+    productCode: 'SYNTHETIC', tariffCode: 'OLD', fuel: 'gas', accountNumber: 'synthetic', mpxn: 'synthetic',
+  });
+  device.isTwoRegisterTariff = () => false;
+  const pending = [];
+  const delayed = () => new Promise((resolve) => {
+    pending.push(resolve);
+  });
+  device.client = { discoverMeters: delayed, standardUnitRates: delayed, standingCharges: delayed };
+  device.hasCapability = () => true;
+  device.standingRates = [];
+  const standing = assert.rejects(device.refreshStandingCharge(), /superseded/);
+  const discovery = assert.rejects(device.checkTariffChange(true), /superseded/);
+  const prices = assert.rejects(device.refreshPrices(), /superseded/);
+  device.client = {};
+  device.rates = [{ value_inc_vat: 12 }];
+  device.currentPrice = 12;
+  assert.equal(pending.length, 3);
+  for (const resolve of pending) resolve([]);
+  await Promise.all([discovery, prices, standing]);
+  assert.deepEqual(device.rates, [{ value_inc_vat: 12 }]);
+  assert.equal(device.currentPrice, 12);
+});
+
+test('a rejected oversized REST price page retains the last price and never starts tariff rediscovery', async () => {
+  const { OctopusClient } = require('../.homeybuild/lib/OctopusClient');
+  const device = Object.create(OctopusMeterDevice.prototype);
+  device.store = () => ({ productCode: 'SYNTHETIC', tariffCode: 'T', fuel: 'gas' });
+  device.isTwoRegisterTariff = () => false;
+  device.rates = [{ value_inc_vat: 12 }];
+  device.currentPrice = 12;
+  let calls = 0;
+  device.client = new OctopusClient({
+    apiKey: 'synthetic',
+    fetchImpl: async () => {
+      calls += 1;
+      return Response.json({ count: 1501, next: null, results: Array(1501).fill({}) });
+    },
+  });
+  await assert.rejects(device.refreshPricesWithTariffRecovery(), /row safety limit/);
+  assert.equal(calls, 1);
+  assert.deepEqual(device.rates, [{ value_inc_vat: 12 }]);
+  assert.equal(device.currentPrice, 12);
+});

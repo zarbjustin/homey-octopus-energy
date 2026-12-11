@@ -34,7 +34,11 @@ test('REST timeout includes a stalled response body and releases the coalescing 
     fetchImpl: async (_url, init) => {
       calls += 1;
       signal = init.signal;
-      return { ok: true, status: 200, json: () => new Promise(() => {}) };
+      return new Response(new ReadableStream({
+        start(controller) {
+          init.signal.addEventListener('abort', () => controller.error(init.signal.reason));
+        },
+      }));
     },
   });
   const request = client.get('/synthetic/');
@@ -99,7 +103,11 @@ test('Kraken and carbon also bound stalled JSON bodies without caching success',
   t.mock.method(globalThis, 'fetch', async (_url, init) => {
     calls += 1;
     signals.push(init.signal);
-    return { ok: true, status: 200, json: () => new Promise(() => {}) };
+    return new Response(new ReadableStream({
+      start(controller) {
+        init.signal.addEventListener('abort', () => controller.error(init.signal.reason));
+      },
+    }));
   });
   for (const operation of [
     () => new KrakenClient('synthetic-key').post({}, 'query {}', {}, undefined, 'core'),

@@ -4,7 +4,7 @@ import Homey from 'homey';
 import { SavingSessionsPoller } from './lib/SavingSessionsPoller';
 import { DispatchPoller } from './lib/DispatchPoller';
 import {
-  Dispatch, KrakenClient, AccountIogTariff, IogResolveDiagnostic, KrakenApiError,
+  Dispatch, KrakenClient, AccountIogTariff, IogResolveDiagnostic, KrakenApiError, SupersededAccountRequestError,
 } from './lib/KrakenClient';
 import { SmartFlexDevice, DispatchView, DispatchEligibility } from './lib/dispatch/types';
 import { deviceEligibility, dispatchFailure } from './lib/dispatch/eligibility';
@@ -204,17 +204,23 @@ module.exports = class OctopusEnergyApp extends Homey.App {
 
   /** Account-wide balance with a short TTL cache (dedupes per-device calls). */
   async getCachedBalance(apiKey: string, accountNumber: string): Promise<number> {
+    const client = this.getKrakenClient(apiKey, accountNumber);
     const cached = this.balanceCache.get(accountNumber);
     if (cached && Date.now() - cached.ts < 10 * 60_000) return cached.value;
     const inflight = this.balanceInflight.get(accountNumber);
     if (inflight) return inflight;
-    const request = this.getKrakenClient(apiKey, accountNumber).getBalance(accountNumber)
+    const request: Promise<number> = client.getBalance(accountNumber)
       .then((value) => {
+        if (this.krakenClients.get(accountNumber)?.client !== client || this.balanceInflight.get(accountNumber) !== request) {
+          throw new SupersededAccountRequestError();
+        }
         this.balanceCache.set(accountNumber, { value, ts: Date.now() });
         this.trimMap(this.balanceCache);
         return value;
       })
-      .finally(() => this.balanceInflight.delete(accountNumber));
+      .finally(() => {
+        if (this.balanceInflight.get(accountNumber) === request) this.balanceInflight.delete(accountNumber);
+      });
     this.balanceInflight.set(accountNumber, request);
     return request;
   }
@@ -444,6 +450,7 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     apiKey: string, accountNumber: string, tariffCode: string, productCode: string,
     onResolve?: (diagnostic: IogResolveDiagnostic) => void,
   ): Promise<AccountIogTariff | null> {
+    const client = this.getKrakenClient(apiKey, accountNumber);
     const key = `${accountNumber}|${tariffCode}|${productCode}`;
     const cached = this.iogTariffCache.get(key);
     if (cached && Date.now() - cached.ts < this.iogTariffTtl(cached)) {
@@ -457,11 +464,13 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     let lastDiag: IogResolveDiagnostic | undefined;
     const captureDiag = (d: IogResolveDiagnostic): void => {
       lastDiag = d;
-      onResolve?.(d);
     };
-    const request = this.getKrakenClient(apiKey, accountNumber)
+    const request: Promise<AccountIogTariff | null> = client
       .getActiveIogTariff(accountNumber, tariffCode, productCode, captureDiag)
       .then((value) => {
+        if (this.krakenClients.get(accountNumber)?.client !== client || this.iogTariffInflight.get(key) !== request) {
+          throw new SupersededAccountRequestError();
+        }
         // A resolved household schedule is effectively fixed (day/night rates
         // change only at contract/price-cap boundaries), so cache it for 6h — a
         // persistent null backs off exponentially (30m → 6h) so a broken account
@@ -471,9 +480,12 @@ module.exports = class OctopusEnergyApp extends Homey.App {
           value, ts: Date.now(), nullStreak: priorNulls, diag: lastDiag,
         });
         this.trimMap(this.iogTariffCache);
+        if (lastDiag) onResolve?.(lastDiag);
         return value;
       })
-      .finally(() => this.iogTariffInflight.delete(key));
+      .finally(() => {
+        if (this.iogTariffInflight.get(key) === request) this.iogTariffInflight.delete(key);
+      });
     this.iogTariffInflight.set(key, request);
     return request;
   }

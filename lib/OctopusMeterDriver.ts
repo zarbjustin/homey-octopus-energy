@@ -39,12 +39,12 @@ export class OctopusMeterDriver extends Homey.Driver {
   }
 
   private async validateCredentials(creds: Creds): Promise<void> {
-    const client = new OctopusClient({ apiKey: creds.apiKey });
+    const client = new OctopusClient(creds);
     await client.getAccount(creds.accountNumber);
   }
 
   private async discover(creds: Creds): Promise<DiscoveredMeter[]> {
-    const client = new OctopusClient({ apiKey: creds.apiKey });
+    const client = new OctopusClient(creds);
     const meters = await client.discoverMeters(creds.accountNumber);
     const matching = meters.filter((m) => this.accepts(m));
     if (!matching.length) {

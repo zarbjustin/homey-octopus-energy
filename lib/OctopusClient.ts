@@ -2,23 +2,16 @@
 
 import type { Rate, ConsumptionRecord } from './rates';
 import { productCodeFromTariff } from './rates';
-import { withResponseTimeout } from './http';
+import {
+  JsonBody, parseRetryAfter, readJson, ResponseLimitError, withResponseTimeout,
+} from './http';
 
 const BASE_URL = 'https://api.octopus.energy/v1';
 const MAX_PAGINATION_PAGES = 50;
-
-function parseRetryAfter(value: string | null): number | undefined {
-  const trimmed = value?.trim();
-  if (!trimmed) return undefined;
-
-  if (/^\d+$/.test(trimmed)) {
-    const milliseconds = Number(trimmed) * 1000;
-    return Number.isSafeInteger(milliseconds) ? milliseconds : undefined;
-  }
-
-  const retryAt = Date.parse(trimmed);
-  return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : undefined;
-}
+const MIB = 1024 * 1024;
+const PRODUCT_LIMITS = { pageRows: 1500, totalRows: 10000, bytes: 8 * MIB };
+const RATE_LIMITS = { pageRows: 1500, totalRows: 50000, bytes: 12 * MIB };
+const CONSUMPTION_LIMITS = { pageRows: 25000, totalRows: 100000, bytes: 16 * MIB };
 
 export interface Paginated<T> {
   count: number;
@@ -96,8 +89,9 @@ export class OctopusApiError extends Error {
 
 export interface OctopusClientOptions {
   apiKey: string;
+  accountNumber?: string;
   baseUrl?: string;
-  /** Max attempts for transient failures (429 / 5xx). */
+  /** Max attempts for network and transient server failures. */
   maxRetries?: number;
   /** Per-request timeout in ms; a hung request would otherwise stall refreshes. */
   timeoutMs?: number;
@@ -130,9 +124,14 @@ export class OctopusClient {
    *  request. TTL is far below any poll interval, so it is dedup — not a cache that
    *  changes cross-cycle freshness. Responses are cloned on return so a caller that
    *  mutates its result cannot corrupt a coalesced peer's copy. */
-  private readonly getInflight = new Map<string, Promise<unknown>>();
+  private readonly getInflight = new Map<string, Promise<JsonBody<unknown>>>();
 
-  private readonly getCache = new Map<string, { ts: number; value: unknown }>();
+  private readonly getCache = new Map<string, { ts: number; body: JsonBody<unknown> }>();
+
+  private readonly throttleScope: string | symbol;
+
+  // Only actively throttled accounts have entries. A key repair keeps the same account cooldown.
+  private static readonly cooldowns = new Map<string | symbol, number>();
 
   private static readonly GET_COALESCE_TTL_MS = 10_000;
 
@@ -148,6 +147,7 @@ export class OctopusClient {
       throw new Error('The Octopus API endpoint must not contain credentials.');
     }
     this.baseOrigin = parsedBase.origin;
+    this.throttleScope = opts.accountNumber ? `${this.baseOrigin}|${opts.accountNumber}` : Symbol('REST client');
     this.maxRetries = opts.maxRetries ?? 3;
     this.timeoutMs = opts.timeoutMs ?? 20_000;
     this.fetchImpl = opts.fetchImpl ?? fetch;
@@ -186,26 +186,33 @@ export class OctopusClient {
 
   /** Perform a GET with short-TTL coalescing (dedupe concurrent + brief reuse). */
   async get<T>(path: string, params?: Record<string, string | number | undefined>): Promise<T> {
-    const key = this.buildUrl(path, params);
+    const body = await this.getBody<T>(this.buildUrl(path, params));
+    return OctopusClient.clone(body.value);
+  }
+
+  /** Internal callers treat the shared parse as read-only and clone only accepted rows. */
+  private async getBody<T>(url: string, maxBytes = 4 * MIB, pageRows?: number): Promise<JsonBody<T>> {
+    const key = `${maxBytes}|${pageRows ?? ''}|${url}`;
     const cached = this.getCache.get(key);
-    if (cached && Date.now() - cached.ts < OctopusClient.GET_COALESCE_TTL_MS) {
-      return OctopusClient.clone(cached.value) as T;
-    }
+    if (cached && Date.now() - cached.ts < OctopusClient.GET_COALESCE_TTL_MS) return cached.body as JsonBody<T>;
     const inflight = this.getInflight.get(key);
-    if (inflight) return OctopusClient.clone(await inflight) as T;
-    const request = this.getUncached<T>(key)
-      .then((value) => {
-        this.getCache.set(key, { ts: Date.now(), value });
-        // Bound the cache the same way the app bounds its maps.
-        if (this.getCache.size > 64) {
-          const oldest = this.getCache.keys().next().value as string | undefined;
-          if (oldest !== undefined) this.getCache.delete(oldest);
+    if (inflight) return inflight as Promise<JsonBody<T>>;
+    const request = this.getUncached<T>(url, maxBytes)
+      .then((body) => {
+        if (pageRows !== undefined) OctopusClient.checkPage(body.value as Paginated<unknown>, pageRows);
+        // Coalesce large pages in flight, but retain only small responses (64 x 128 KiB).
+        if (body.bytes <= 128 * 1024) {
+          this.getCache.set(key, { ts: Date.now(), body });
+          if (this.getCache.size > 64) {
+            const oldest = this.getCache.keys().next().value;
+            if (oldest !== undefined) this.getCache.delete(oldest);
+          }
         }
-        return value;
+        return body;
       })
       .finally(() => this.getInflight.delete(key));
     this.getInflight.set(key, request);
-    return OctopusClient.clone(await request) as T;
+    return request;
   }
 
   /** Structured clone so coalesced callers never share a mutable reference. */
@@ -216,9 +223,11 @@ export class OctopusClient {
   }
 
   /** Perform a single GET request with auth, retry and typed error handling. */
-  private async getUncached<T>(url: string): Promise<T> {
+  private async getUncached<T>(url: string, maxBytes: number): Promise<JsonBody<T>> {
     let lastErr: unknown;
     for (let attempt = 0; attempt < this.maxRetries; attempt++) {
+      const remaining = (OctopusClient.cooldowns.get(this.throttleScope) ?? 0) - Date.now();
+      if (remaining > 0) throw new OctopusApiError(429, 'Octopus API rate limited.', remaining);
       try {
         return await this.fetchWithTimeout(url, {
           method: 'GET',
@@ -238,31 +247,37 @@ export class OctopusClient {
           }
           if (res.status === 429 || res.status >= 500) {
             const retryAfter = res.headers?.get?.('retry-after') ?? null;
+            const retryAfterMs = parseRetryAfter(retryAfter);
+            if (res.status === 429) {
+              const now = Date.now();
+              const { cooldowns } = OctopusClient;
+              for (const [scope, until] of cooldowns) if (until <= now) cooldowns.delete(scope);
+              const until = now + Math.max(5 * 60_000, retryAfterMs ?? 0);
+              cooldowns.set(this.throttleScope, Math.max(cooldowns.get(this.throttleScope) ?? 0, until));
+            }
             throw new OctopusApiError(
               res.status,
               `Temporary Octopus API error (${res.status}).`,
-              parseRetryAfter(retryAfter),
+              retryAfterMs,
             );
           }
           if (!res.ok) {
             throw new OctopusApiError(res.status, `Octopus API request failed (${res.status}).`, parseRetryAfter(res.headers?.get?.('retry-after') ?? null));
           }
-          return await res.json() as T;
+          return readJson<T>(res, maxBytes);
         });
       } catch (err) {
         lastErr = err;
-        const status = err instanceof OctopusApiError ? err.status : 0;
         const networkFailure = err instanceof TypeError
           || (err instanceof Error && err.name === 'AbortError');
-        const transient = status === 429 || status >= 500 || networkFailure;
+        const transient = networkFailure || (err instanceof OctopusApiError && err.status >= 500 && err.retryAfterMs === undefined);
         if (!transient || attempt === this.maxRetries - 1) {
           if (networkFailure) {
             throw new OctopusApiError(0, 'The Octopus API request could not be completed.');
           }
           throw err;
         }
-        const retryAfterMs = err instanceof OctopusApiError ? err.retryAfterMs : undefined;
-        const backoff = retryAfterMs ?? ((2 ** attempt * 1000) + Math.floor(Math.random() * 250));
+        const backoff = 2 ** attempt * 1000 + Math.floor(Math.random() * 250);
         await new Promise((resolve) => {
           globalThis.setTimeout(resolve, backoff);
         });
@@ -273,37 +288,40 @@ export class OctopusClient {
 
   /** Follow `next` links and return all results across pages. */
   async getAll<T>(path: string, params?: Record<string, string | number | undefined>): Promise<T[]> {
+    return this.getPages<T>(path, params, PRODUCT_LIMITS);
+  }
+
+  private async getPages<T>(
+    path: string, params: Record<string, string | number | undefined> | undefined, limits: typeof PRODUCT_LIMITS,
+  ): Promise<T[]> {
     const out: T[] = [];
-    let page: Paginated<T> | null = await this.get<Paginated<T>>(path, params);
-    const seenPages = new Set<string>();
-    let pages = 0;
-    while (page !== null) {
-      if (typeof page !== 'object'
-        || !Array.isArray(page.results)
-        || !Number.isFinite(page.count)
-        || (page.next !== null && typeof page.next !== 'string')) {
-        throw new Error('Octopus API returned an invalid paginated response.');
+    const seen = new Set<string>();
+    const query = Number(params?.page_size) > limits.pageRows ? { ...params, page_size: limits.pageRows } : params;
+    let url = this.buildUrl(path, query);
+    let bytes = 0;
+    for (;;) {
+      if (seen.has(url)) throw new Error('Octopus API pagination returned a repeated page.');
+      if (seen.size === MAX_PAGINATION_PAGES) throw new ResponseLimitError('Octopus API pagination exceeded the safety limit.');
+      seen.add(url);
+      const body = await this.getBody<Paginated<T>>(url, Math.min(4 * MIB, limits.bytes - bytes), limits.pageRows);
+      bytes += body.bytes;
+      const page = body.value;
+      if (page.count > limits.totalRows || out.length + page.results.length > limits.totalRows) {
+        throw new ResponseLimitError('Octopus API pagination exceeded the safety limit.');
       }
-      pages++;
-      if (pages > MAX_PAGINATION_PAGES) {
-        throw new Error('Octopus API pagination exceeded the safety limit.');
-      }
-      out.push(...page.results);
-      if (!page.next) {
-        page = null;
-        continue;
-      }
-      if (pages === MAX_PAGINATION_PAGES) {
-        throw new Error('Octopus API pagination exceeded the safety limit.');
-      }
-      const next = this.buildUrl(page.next);
-      if (seenPages.has(next)) {
-        throw new Error('Octopus API pagination returned a repeated page.');
-      }
-      seenPages.add(next);
-      page = await this.get<Paginated<T>>(next);
+      for (const row of OctopusClient.clone(page.results)) out.push(row);
+      if (page.next === null) return out;
+      if (bytes === limits.bytes || out.length === limits.totalRows) throw new ResponseLimitError('Octopus API pagination exceeded the safety limit.');
+      url = this.buildUrl(page.next);
     }
-    return out;
+  }
+
+  private static checkPage<T>(page: Paginated<T>, maxRows: number): void {
+    if (!page || !Array.isArray(page.results) || !Number.isSafeInteger(page.count) || page.count < 0
+      || (page.next !== null && (typeof page.next !== 'string' || !page.next.trim()))) {
+      throw new SyntaxError('Octopus API returned an invalid paginated response.');
+    }
+    if (page.results.length > maxRows) throw new ResponseLimitError('Octopus API page exceeded the row safety limit.');
   }
 
   // --- Products ------------------------------------------------------------
@@ -431,9 +449,9 @@ export class OctopusClient {
     params: { period_from?: string; period_to?: string; page_size?: number } = {},
   ): Promise<Rate[]> {
     const seg = fuel === 'electricity' ? 'electricity-tariffs' : 'gas-tariffs';
-    return this.getAll<Rate>(
+    return this.getPages<Rate>(
       `/products/${productCode}/${seg}/${tariffCode}/standard-unit-rates/`,
-      { page_size: 1500, ...params },
+      { page_size: 1500, ...params }, RATE_LIMITS,
     );
   }
 
@@ -444,11 +462,7 @@ export class OctopusClient {
     tariffCode: string,
   ): Promise<Rate[]> {
     const seg = fuel === 'electricity' ? 'electricity-tariffs' : 'gas-tariffs';
-    const page = await this.get<Paginated<Rate>>(
-      `/products/${productCode}/${seg}/${tariffCode}/standard-unit-rates/`,
-      { page_size: 200 },
-    );
-    return page.results ?? [];
+    return this.latestRates(`/products/${productCode}/${seg}/${tariffCode}/standard-unit-rates/`);
   }
 
   /** Day or night unit rates for a two-register (Economy 7) electricity tariff. */
@@ -458,9 +472,9 @@ export class OctopusClient {
     tariffCode: string,
     params: { period_from?: string; period_to?: string; page_size?: number } = {},
   ): Promise<Rate[]> {
-    return this.getAll<Rate>(
+    return this.getPages<Rate>(
       `/products/${productCode}/electricity-tariffs/${tariffCode}/${register}-unit-rates/`,
-      { page_size: 1500, ...params },
+      { page_size: 1500, ...params }, RATE_LIMITS,
     );
   }
 
@@ -470,11 +484,12 @@ export class OctopusClient {
     productCode: string,
     tariffCode: string,
   ): Promise<Rate[]> {
-    const page = await this.get<Paginated<Rate>>(
-      `/products/${productCode}/electricity-tariffs/${tariffCode}/${register}-unit-rates/`,
-      { page_size: 200 },
-    );
-    return page.results ?? [];
+    return this.latestRates(`/products/${productCode}/electricity-tariffs/${tariffCode}/${register}-unit-rates/`);
+  }
+
+  private async latestRates(path: string): Promise<Rate[]> {
+    const { value: page } = await this.getBody<Paginated<Rate>>(this.buildUrl(path, { page_size: 200 }), 4 * MIB, 200);
+    return OctopusClient.clone(page.results);
   }
 
   async standingCharges(
@@ -484,9 +499,9 @@ export class OctopusClient {
     params: { period_from?: string; period_to?: string } = {},
   ): Promise<Rate[]> {
     const seg = fuel === 'electricity' ? 'electricity-tariffs' : 'gas-tariffs';
-    return this.getAll<Rate>(
+    return this.getPages<Rate>(
       `/products/${productCode}/${seg}/${tariffCode}/standing-charges/`,
-      { page_size: 100, ...params },
+      { page_size: 100, ...params }, RATE_LIMITS,
     );
   }
 
@@ -509,10 +524,10 @@ export class OctopusClient {
     const base = fuel === 'electricity'
       ? `/electricity-meter-points/${meterPoint}/meters/${meterSerial}/consumption/`
       : `/gas-meter-points/${meterPoint}/meters/${meterSerial}/consumption/`;
-    return this.getAll<ConsumptionRecord>(base, {
+    return this.getPages<ConsumptionRecord>(base, {
       page_size: 25000,
       order_by: 'period',
       ...params,
-    });
+    }, CONSUMPTION_LIMITS);
   }
 }

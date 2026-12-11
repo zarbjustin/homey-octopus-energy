@@ -4,6 +4,20 @@
 
 This document captures durable constraints, root causes, and workflow gotchas that future maintainers and AI agents should reuse.
 
+## Provider reads and key changes
+
+Count decoded stream bytes before JSON parsing. REST allows 4 MiB per response,
+Kraken 2 MiB and Carbon 512 KiB. Across REST pages, products allow 10,000 rows
+and 8 MiB, rates allow 50,000 rows and 12 MiB, and consumption allows 100,000
+rows and 16 MiB. A consumption page can contain 25,000 half-hours. Reject an
+over-limit series as a whole so a partial backfill cannot advance the cursor.
+
+A REST 429 opens a cooldown shared by meters on that account, including after
+key rotation. Defer the next read until both the minimum cooldown and the
+provider’s Retry-After have elapsed. Validate both client and request identity
+before updating the shared balance or tariff cache. A superseded request must
+also leave the replacement request registered when it finishes.
+
 ## Intelligent Go control writes
 
 Device discovery and token acquisition can retry reads. Once a Boost or Cancel

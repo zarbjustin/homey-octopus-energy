@@ -1,11 +1,18 @@
 # AI and LLM Handover
 
-Last updated: 6 December 2026. Authoritative current-state entry point. Older
+Last updated: 10 December 2026. Authoritative current-state entry point. Older
 candidate/next markers in historical records are not current instructions.
+
+## Sprint 4 offline candidate
+
+Branch `fix/bounded-reads-key-rotation` bounds provider responses and consumption
+backfills, honours rate-limit cooldowns, and rejects late balance and tariff
+updates after a key change. All 843 offline tests pass. Hardware behaviour and
+production response sizes remain unverified.
 
 ## Intelligent Go Boost and Cancel
 
-Sprint 3 is on the local `fix/confirm-boost-control` branch. Existing Boost and
+Sprint 3 merged in PR #74 as `5571818`. Existing Boost and
 Cancel Flow cards accept a single linked EV or charger. Two additional cards
 let the owner select a device on multi-device accounts. Kraken must confirm
 the requested state for that device. A lost reply ends the Flow with an unknown
