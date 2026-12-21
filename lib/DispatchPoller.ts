@@ -1,6 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
+import type { KrakenClient } from './KrakenClient';
 import { AccountPoller } from './AccountPoller';
 import {
   reconcile, ReconcileState, PlannedInput, CompletedInput,
@@ -12,6 +13,7 @@ import { isBudgetError } from './KrakenBudget';
 import { redactSecrets } from './redact';
 
 interface DispatchApp extends Homey.App {
+  isCurrentKrakenClient(accountNumber: string, client: KrakenClient): boolean;
   getDispatchEligibility?(accountNumber: string): DispatchEligibility;
   getFlexPlanned(apiKey: string, accountNumber: string): Promise<PlannedInput[]>;
   getCachedCompletedWindows(apiKey: string, accountNumber: string): Promise<CompletedInput[]>;
@@ -148,10 +150,13 @@ export class DispatchPoller extends AccountPoller {
 
   private async pollAccount(creds: { apiKey: string; accountNumber: string }): Promise<void> {
     const app = this.app as DispatchApp;
+    const client = this.kraken(creds);
+    const isCurrent = () => app.isCurrentKrakenClient(creds.accountNumber, client);
     let planned: PlannedInput[] = [];
     let ok = false;
     try {
       planned = await app.getFlexPlanned(creds.apiKey, creds.accountNumber);
+      if (!isCurrent()) return;
       const evidence = app.getDispatchEligibility?.(creds.accountNumber) ?? {
         state: 'eligible' as const, reason: 'legacy-supported' as const, observedAt: new Date().toISOString(),
       };
@@ -161,6 +166,7 @@ export class DispatchPoller extends AccountPoller {
       if (ok && !planned.length) this.emptyPlans.add(creds.accountNumber);
       else this.emptyPlans.delete(creds.accountNumber);
     } catch (err) {
+      if (!isCurrent()) return;
       ok = false;
       this.emptyPlans.delete(creds.accountNumber);
       this.recordEligibility(creds.accountNumber,
@@ -173,6 +179,7 @@ export class DispatchPoller extends AccountPoller {
       try {
         completed = await app.getCachedCompletedWindows(creds.apiKey, creds.accountNumber);
       } catch (err) {
+        if (!isCurrent()) return;
         completed = null; // never infer finalised windows from a failed read
         ok = false;
         this.emptyPlans.delete(creds.accountNumber);
@@ -181,6 +188,7 @@ export class DispatchPoller extends AccountPoller {
       }
     }
 
+    if (!isCurrent()) return;
     const prev = this.state(creds.accountNumber);
     const wasSeeded = this.seeded.has(creds.accountNumber);
     const result = reconcile(prev, planned, ok, completed, Date.now());
@@ -196,9 +204,6 @@ export class DispatchPoller extends AccountPoller {
         type: soonest?.kind ?? 'unknown',
         end: soonest?.end ? this.fmt(soonest.end) : '',
       });
-      if (this.notifyEnabled('notify_dispatch', false)) {
-        await this.notify(this.app.homey.__('notification.dispatch_started'));
-      }
     }
     if (wasSeeded && result.ended) {
       this.fire('dispatch_ended', {});
@@ -242,6 +247,9 @@ export class DispatchPoller extends AccountPoller {
     if (ok) {
       this.lastError.delete(creds.accountNumber);
       this.lastObservedAt.set(creds.accountNumber, Date.now());
+    }
+    if (wasSeeded && result.started && this.notifyEnabled('notify_dispatch', false)) {
+      await this.notify(this.app.homey.__('notification.dispatch_started'));
     }
   }
 

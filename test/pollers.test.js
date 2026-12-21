@@ -17,6 +17,7 @@ function tr(key) {
 
 function fakeApp(accounts) {
   const settings = new Map();
+  const clients = new Map();
   const fired = [];
   const errors = [];
   const devices = accounts.map(({ apiKey, accountNumber }) => ({
@@ -29,7 +30,11 @@ function fakeApp(accounts) {
       errors.push(args);
     },
     getKrakenClient(apiKey, accountNumber) {
-      return new KrakenClient(apiKey, accountNumber);
+      if (clients.get(accountNumber)?.apiKey !== apiKey) clients.set(accountNumber, new KrakenClient(apiKey, accountNumber));
+      return clients.get(accountNumber);
+    },
+    isCurrentKrakenClient(accountNumber, client) {
+      return clients.get(accountNumber) === client;
     },
     async getCachedDevices() {
       return [];

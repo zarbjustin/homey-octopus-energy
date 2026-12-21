@@ -18,6 +18,12 @@ provider’s Retry-After have elapsed. Validate both client and request identity
 before updating the shared balance or tariff cache. A superseded request must
 also leave the replacement request registered when it finishes.
 
+The dispatch poller keeps its own eligibility and freshness state for widgets
+and Flows. After each provider read, check that the account still uses the
+client that started the poll. A superseded failure can otherwise mark a healthy
+replacement schedule as degraded. Complete reconciliation before awaiting a
+Homey notification.
+
 ## Intelligent Go control writes
 
 Device discovery and token acquisition can retry reads. Once a Boost or Cancel

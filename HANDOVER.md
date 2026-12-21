@@ -1,6 +1,6 @@
 # Project Handover
 
-Last updated: 10 December 2026
+Last updated: 21 December 2026
 
 > **AI/LLM takeover:** start with [`docs/ai-handover.md`](docs/ai-handover.md), then read
 > [`AGENTS.md`](AGENTS.md), [`docs/roadmap-next.md`](docs/roadmap-next.md), and
@@ -9,6 +9,12 @@ Last updated: 10 December 2026
 > in the current takeover or roadmap documents.
 
 ## Current state
+
+- **21 December 2026 — Sprint 5 offline candidate.** Retired the unused planned
+  and completed dispatch caches. A poll interrupted by a credential change
+  discards its result, including provider errors. Twelve offline cases cover
+  device plans, legacy account plans and completed windows. All 855 tests
+  passed. Based on Sprint 4 merge `d5cf740` (PR #75).
 
 - **10 December 2026 — Sprint 4 offline candidate.** Added response and pagination
   limits, provider cooldown handling and stale-request protection for account

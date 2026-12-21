@@ -188,3 +188,80 @@ test('completed-read auth failures pause retries without affecting another accou
   await app.getCachedCompletedWindows('rotated', 'first');
   assert.equal(calls, 3);
 });
+
+for (const path of ['device plan', 'legacy plan', 'completed windows']) {
+  for (const [first, oldOutcome] of [['old', 'success'], ['old', 'failure'], ['new', 'success'], ['new', 'failure']]) {
+    test(`key rotation during ${path}, ${first} finishes first, old read returns ${oldOutcome}`, async (t) => {
+      const { DispatchPoller } = require('../.homeybuild/lib/DispatchPoller');
+      const account = 'synthetic-account';
+      const app = new App();
+      const events = [];
+      const errors = [];
+      app.error = (...args) => errors.push(args);
+      app.homey = {
+        settings: { get: () => false, set: () => {} },
+        flow: { getTriggerCard: (id) => ({ trigger: async () => events.push(id) }) },
+        clock: { getTimezone: () => 'UTC' },
+      };
+      const poller = new DispatchPoller(app);
+      let key = 'old';
+      poller.accounts = () => [{ apiKey: key, accountNumber: account }];
+      const started = { old: Promise.withResolvers(), new: Promise.withResolvers() };
+      const replies = { old: Promise.withResolvers(), new: Promise.withResolvers() };
+      const calls = [];
+      const plan = {
+        deviceId: 'synthetic',
+        start: new Date(Date.now() + 3600000).toISOString(),
+        end: new Date(Date.now() + 7200000).toISOString(),
+        kind: 'SMART',
+      };
+      const finished = {
+        start: new Date(Date.now() - 3600000).toISOString(), end: new Date(Date.now() - 1800000).toISOString(), delta: 1,
+      };
+      const completed = path === 'completed windows';
+      const legacy = path === 'legacy plan';
+      const planMethod = legacy ? 'getPlannedDispatches' : 'getFlexPlannedDispatches';
+      t.mock.method(KrakenClient.prototype, 'getDevices', async () => (legacy ? [] : [ev()]));
+      if (completed) t.mock.method(KrakenClient.prototype, planMethod, async () => [plan]);
+      else t.mock.method(KrakenClient.prototype, 'getCompletedDispatchWindows', async () => []);
+      t.mock.method(KrakenClient.prototype, completed ? 'getCompletedDispatchWindows' : planMethod, function read() {
+        calls.push(this.apiKey);
+        started[this.apiKey].resolve();
+        return replies[this.apiKey].promise;
+      });
+
+      const oldPoll = poller.poll();
+      await started.old.promise;
+      key = 'new';
+      const newPoll = poller.poll();
+      await started.new.promise;
+      const newValue = completed ? [finished] : [plan];
+      const finishOld = () => {
+        if (oldOutcome === 'failure') replies.old.reject(new KrakenApiError(401, 'old credentials'));
+        else replies.old.resolve([]);
+        return oldPoll;
+      };
+      if (first === 'old') {
+        await finishOld();
+        assert.equal(poller.getAccountView(account).observedAt, null);
+        const peer = completed ? app.getCachedCompletedWindows(key, account) : app.getFlexPlanned(key, account);
+        replies.new.resolve(newValue);
+        await Promise.all([newPoll, peer]);
+      } else {
+        replies.new.resolve(newValue);
+        await newPoll;
+        const before = poller.getAccountView(account);
+        await finishOld();
+        assert.deepEqual(poller.getAccountView(account), before);
+      }
+      const view = poller.getAccountView(account);
+      assert.equal(view.eligibility.state, 'eligible');
+      assert.equal(view.freshness, 'current');
+      assert.equal(view.next.start, plan.start);
+      assert.deepEqual(view.recentFinalised, completed ? [finished] : []);
+      assert.deepEqual(calls, ['old', 'new']);
+      assert.deepEqual(events, []);
+      assert.deepEqual(errors, []);
+    });
+  }
+}
