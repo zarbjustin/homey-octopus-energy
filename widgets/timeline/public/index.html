@@ -8,6 +8,10 @@
     html, body { margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--homey-text-color, #222); padding: 10px 12px; }
     .name { font-size: 12px; color: var(--homey-text-color-light, #888); margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .calendar { font-size: 12px; margin-top: 8px; line-height: 1.45; }
+    .track { height: 4px; background: rgba(127,127,127,.15); margin: 3px 0 5px; }
+    .track div { height: 100%; background: currentColor; border-radius: 2px; }
+    .gap { background: repeating-linear-gradient(45deg,transparent 0 5px,#aaa6 5px 7px); }
     .bars { position: relative; display: flex; align-items: stretch; gap: 2px; height: 90px; }
     .zero-line { position: absolute; left: 0; right: 0; height: 1px; background: rgba(127,127,127,0.42); pointer-events: none; }
     .bar-slot { flex: 1; min-width: 0; position: relative; }
@@ -107,6 +111,37 @@
         + '</div>'
         + (options.corrected ? '<div class="band-advisory" role="status">Invalid thresholds; using 10p / 20p / 30p defaults.</div>' : '');
     }
+    function calendarHtml(d, base, until) {
+      const rows = [];
+      const age = (source) => !source || !source.observedAt ? 'waiting'
+        : (source.stale || source.freshness === 'stale' ? 'stale · ' : '') + ageText(source.observedAt);
+      const clock = t => new Date(t).toLocaleString('en-GB', {
+        timeZone: 'Europe/London', weekday: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
+      });
+      const add = (label, a, b) => {
+        if (a < b && b > Date.now() && a < until) rows.push({ label, a, b });
+      };
+      const s = d.sessions || {};
+      for (const e of s.saving?.events || []) {
+        add('Saving Session · ' + (e.joined === null ? 'join unknown' : e.joined ? 'joined' : 'not joined'), e.start, e.end);
+      }
+      for (const e of s.free?.events || []) add('Power Up', e.start, e.end);
+      const dispatch = d.dispatch || {};
+      for (const e of [...(dispatch.active || []), ...(dispatch.planned || [])]) {
+        add('Planned charging · ' + e.kind, Date.parse(e.start), Date.parse(e.end));
+      }
+      let html = '<section class="calendar"><strong>Account events · UK time</strong><div>Saving ' + esc(age(s.saving))
+        + ' · Power Ups ' + esc(age(s.free)) + ' · Charging ' + esc(age(dispatch)) + '</div>';
+      const position = t => Math.min(100, Math.max(0, (t - base) / (until - base) * 100));
+      for (const e of rows.sort((a,b) => a.a - b.a)) {
+        html += '<div>' + esc(e.label + ' · ' + clock(e.a) + ' – ' + clock(e.b)) + '</div>'
+          + '<div aria-hidden="true" class="track"><div style="margin-left:' + position(e.a) + '%;width:'
+          + (position(e.b) - position(e.a)) + '%"></div></div>';
+      }
+      const done = (dispatch.recentFinalised || []).find(e => Date.parse(e.end) <= Date.now());
+      if (done) html += '<div>Last completed dispatch · ' + esc(clock(done.start) + ' – ' + clock(done.end)) + '</div>';
+      return html + '</section>';
+    }
     function render(d) {
       const el = document.getElementById('content');
       if (!d || d.error || !d.prices || !d.prices.length) {
@@ -118,13 +153,17 @@
       const palettes = ['standard', 'colourblind', 'high_contrast'];
       const palette = palettes.indexOf(options.palette) >= 0 ? options.palette : 'standard';
       document.body.className = 'palette-' + palette.replace('_', '-');
-      const vals = prices.map((p) => p.price);
+      const vals = prices.map((p) => p.price).filter(Number.isFinite);
       const max = Math.max(...vals, 0);
       const min = Math.min(...vals, 0);
       const range = (max - min) || 1;
       const zeroTop = Math.round(((max - 0) / range) * 1000) / 10;
       let bars = '';
       prices.forEach((p) => {
+        if (!Number.isFinite(p.price)) {
+          bars += '<div class="bar-slot gap" role="img" aria-label="' + esc(hh(p.start) + ' · Missing price') + '"></div>';
+          return;
+        }
         const valueTop = Math.round(((max - p.price) / range) * 1000) / 10;
         const top = p.price < 0 ? zeroTop : valueTop;
         const height = Math.max(2, Math.abs(zeroTop - valueTop));
@@ -133,12 +172,15 @@
         bars += '<div class="bar-slot"><div class="bar band-' + band + '" role="img" aria-label="'
           + title + '" style="top:' + top + '%;height:' + height + '%" title="' + title + '"></div></div>';
       });
-      function hh(iso) { const dt = new Date(iso); return ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2); }
+      function hh(iso) { return new Date(iso).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }); }
+      const base = Date.parse(prices[0].start);
+      const until = base + prices.length * 1800000;
       el.innerHTML = '<div class="name">' + esc(d.name || 'Electricity') + ' — next ' + (prices.length / 2) + 'h</div>'
         + freshnessHtml(d, 'Device refresh')
         + '<div class="bars"><div class="zero-line" style="top:' + zeroTop + '%"></div>' + bars + '</div>'
-        + '<div class="axis"><span>' + hh(prices[0].start) + '</span><span>' + hh(prices[prices.length - 1].start) + '</span></div>'
-        + renderBandLegend(options);
+        + '<div class="axis"><span>' + hh(prices[0].start) + '</span><span>' + hh(until) + '</span></div>'
+        + (vals.length < prices.length ? '<small>Hatching marks missing prices.</small>' : '')
+        + calendarHtml(d, base, until) + renderBandLegend(options);
     }
 
     function onHomeyReady(Homey) {

@@ -324,6 +324,24 @@ export class OctopusMeterDevice extends Homey.Device {
     return this.rates;
   }
 
+  /** Preserve real elapsed positions, including missing slots and long Go prices. */
+  getTimeline() {
+    const step = 1800000;
+    const start = Math.floor(Date.now() / step) * step;
+    const two = this.isTwoRegisterTariff();
+    const inc = this.vatInc();
+    const prices = Array.from({ length: 24 }, (_, i) => {
+      const t = start + i * step;
+      const iso = new Date(t).toISOString();
+      const rates = two && this.isNightTime(iso) ? this.nightRates : this.rates;
+      const complete = inspectCoverage(rates, t, t + step, inc).state === 'complete';
+      const rate = complete && rateAt(rates, new Date(t));
+      return { start: iso, price: rate ? Number(valueOf(rate, inc).toFixed(2)) : null };
+    });
+    const app = this.homey.app as Homey.App & { getSessionCalendar?(account: string): unknown };
+    return { prices, sessions: app.getSessionCalendar?.(this.store().accountNumber), dispatch: this.getDispatchView() };
+  }
+
   /** Upcoming half-hourly prices (VAT per setting) for the next `hours`. */
   getUpcomingPrices(hours = 12): Array<{ start: string; price: number }> {
     const now = Date.now();

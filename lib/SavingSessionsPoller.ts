@@ -58,8 +58,30 @@ function describe(result: ReturnType<typeof reconcileSessions>): string {
   return reasons.join(' · ');
 }
 
+interface FeedSnapshot {
+  observedAt: string;
+  events: ReturnType<typeof reconcileSessions>['visible'];
+  failed: boolean;
+}
+
 /** Account-scoped, persisted at-most-once lifecycle attempts; no historical replay. */
 export class SavingSessionsPoller extends AccountPoller {
+
+  private readonly calendar = new Map<string, { saving: FeedSnapshot; free?: FeedSnapshot }>();
+
+  invalidate(account: string) {
+    this.calendar.delete(account);
+  }
+
+  getCalendar(account: string, now = Date.now()) {
+    const entry = this.calendar.get(account);
+    const view = (source?: FeedSnapshot) => (source ? {
+      observedAt: source.observedAt,
+      stale: source.failed || now - Date.parse(source.observedAt) > this.intervalMs * 2.5,
+      events: source.events.filter((e) => e.end > now).map((e) => ({ ...e })),
+    } : null);
+    return { saving: view(entry?.saving), free: view(entry?.free) };
+  }
 
   protected readonly intervalMs = 15 * 60_000;
 
@@ -92,6 +114,9 @@ export class SavingSessionsPoller extends AccountPoller {
       sessions = await client.getSavingSessions(creds.accountNumber);
     } catch (err) {
       if (!current()) return;
+      const entry = this.calendar.get(creds.accountNumber);
+      if (entry) entry.saving.failed = true;
+      if (entry?.free) entry.free.failed = true;
       const previous = this.diagnosticFor(creds.accountNumber);
       const message = isBudgetError(err) ? undefined
         : redactSecrets(err, [creds.apiKey, creds.accountNumber]);
@@ -146,6 +171,12 @@ export class SavingSessionsPoller extends AccountPoller {
     };
     // Persist before dispatch: a failed write emits nothing; a failed Flow is never retried.
     this.app.homey.settings.set('saving_sessions_state_v2', allState);
+    const previousFree = this.calendar.get(creds.accountNumber)?.free;
+    this.calendar.set(creds.accountNumber, {
+      saving: { observedAt: at, events: saving.visible, failed: false },
+      free: free ? { observedAt: at, events: free.visible, failed: false }
+        : previousFree && { ...previousFree, failed: true },
+    });
     for (const event of saving.emissions) this.emitSession('saving_session', event);
     for (const event of free?.emissions || []) this.emitSession('free_electricity', event);
     this.updateDiagnostics(creds.accountNumber, {

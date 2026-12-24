@@ -175,3 +175,17 @@ test('credential rotation clears failed presentation state without resetting the
   assert.equal(device.getCachedSettledDailyUsage(), null);
   assert.equal(device.getCachedEffectiveRateView(), null);
 });
+
+test('timeline aligns long Go rates and holes to real elapsed half-hours without fetching', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-07-16T22:39Z') });
+  const { device } = deviceFixture();
+  device.rates = [
+    { valid_from: '2026-07-16T22:30Z', valid_to: '2026-07-17T03:30Z', value_inc_vat: 8 },
+    { valid_from: '2026-07-17T04:00Z', valid_to: null, value_inc_vat: 24 },
+  ];
+  const { prices } = device.getTimeline();
+  assert.equal(prices.length, 24);
+  assert.equal(prices[9].price, 8);
+  assert.equal(prices[10].price, null);
+  assert.equal(prices[11].price, 24);
+});

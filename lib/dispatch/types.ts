@@ -98,6 +98,7 @@ export interface DispatchView {
    *  Derived from the same clock-verified active windows as `activeNow`. */
   boostingNow: boolean;
   active: DispatchViewWindow[];
+  planned?: DispatchViewWindow[];
   next: DispatchViewWindow | null;
   recentFinalised: DispatchFinalised[];
   /** ISO time of the last SUCCESSFUL dispatch poll (null if never). */

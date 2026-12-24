@@ -109,6 +109,7 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     // or lift an active 429 back-off gate (that would let a repair burst blow the
     // shared limit precisely during recovery).
     this.liveDemand?.invalidate(accountNumber);
+    this.savingSessions?.invalidate(accountNumber);
   }
 
   /**
@@ -190,6 +191,10 @@ module.exports = class OctopusEnergyApp extends Homey.App {
   }
 
   /** Sanitised dispatch presentation snapshot for widgets (deviceId-free). */
+  getSessionCalendar(accountNumber: string) {
+    return this.savingSessions?.getCalendar(accountNumber) ?? null;
+  }
+
   getDispatchView(accountNumber: string): DispatchView | null {
     return this.dispatches?.getAccountView(accountNumber) ?? null;
   }

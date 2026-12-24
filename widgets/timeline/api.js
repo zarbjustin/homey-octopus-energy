@@ -20,10 +20,14 @@ module.exports = {
       orangeMax: query && query.orange_max,
       palette: query && query.palette,
     });
+    const timeline = device.getTimeline?.();
     return {
+      sessions: timeline?.sessions,
+      dispatch: timeline?.dispatch,
       name: device.getName(),
       freshness: typeof device.getDataFreshness === 'function' ? device.getDataFreshness() : null,
-      prices: withPriceBands(device.getUpcomingPrices(12), bandOptions),
+      prices: withPriceBands(timeline?.prices ?? device.getUpcomingPrices(12), bandOptions)
+        .map((p) => (p.price === null ? { ...p, band: 'unknown' } : p)),
       bandOptions,
     };
   },

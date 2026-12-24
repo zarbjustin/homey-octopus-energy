@@ -78,3 +78,62 @@ for (const feed of ['getSavingSessions', 'getFreeElectricitySessions']) {
     });
   }
 }
+
+test('calendar follows latest successful feed only, keeps source age and isolates accounts and restarts', async () => {
+  const settings = new Map();
+  const triggers = [];
+  const now = Date.now();
+  const event = {
+    id: 'private',
+    startAt: new Date(now + 7200000).toISOString(),
+    endAt: new Date(now + 10800000).toISOString(),
+    joined: false,
+    rewardPerKwh: 10,
+  };
+  let offers = [event];
+  const client = {
+    getSavingSessions: async (a) => (a === 'one' ? offers : []),
+    getFreeElectricitySessions: async () => [event],
+  };
+  const app = {
+    homey: {
+      settings: { get: (k) => settings.get(k), set: (k, v) => settings.set(k, v) },
+      clock: { getTimezone: () => 'UTC' },
+      flow: { getTriggerCard: (id) => ({ trigger: async () => triggers.push(id) }) },
+    },
+    getKrakenClient: () => client,
+    isCurrentKrakenClient: () => true,
+    error: assert.fail,
+  };
+  const create = () => {
+    const poller = new SavingSessionsPoller(app);
+    poller.accounts = () => ['one', 'two'].map((accountNumber) => ({ accountNumber, apiKey: 'synthetic' }));
+    return poller;
+  };
+  let poller = create();
+  await poller.poll();
+  const first = poller.getCalendar('one');
+  assert.equal(first.saving.events[0].joined, false);
+  assert.equal(first.free.events[0].start, first.saving.events[0].start);
+  assert.doesNotMatch(JSON.stringify(first), /private|synthetic/);
+  assert.deepEqual(poller.getCalendar('two').saving.events, []);
+  assert.equal(poller.getCalendar('one', now + 3600000).saving.stale, true);
+  assert.deepEqual(poller.getCalendar('one', now + 10800000).saving.events, []);
+  offers = [{ ...event, startAt: new Date(now + 8000000).toISOString(), joined: true }];
+  await poller.poll();
+  assert.deepEqual(poller.getCalendar('one').saving.events, [{ start: now + 8000000, end: now + 10800000, joined: true }]);
+  const attempts = triggers.length;
+  poller = create();
+  assert.equal(poller.getCalendar('one').saving, null);
+  await poller.poll();
+  assert.equal(triggers.length, attempts);
+  offers = [];
+  client.getFreeElectricitySessions = async () => {
+    throw new Error('unavailable');
+  };
+  await poller.poll();
+  assert.deepEqual(poller.getCalendar('one').saving.events, []);
+  assert.equal(poller.getCalendar('one').free.stale, true);
+  poller.invalidate('one');
+  assert.equal(poller.getCalendar('one').free, null);
+});
