@@ -230,6 +230,16 @@
       return '<div class="cell"><div class="k">' + esc(label) + '</div><div class="v">' + esc(prefix || '') + n(d[key], key === 'points' ? 0 : 2) + esc(suffix || '')
         + '</div><div class="metric-age">' + provenanceBadge(title + age, 'b-' + state) + '</div>' + note + '</div>';
     }
+    function energyHtml(day) {
+      if (day === false) return '<section class="health">UK Energy · Waiting for a complete day in this billing period.</section>';
+      if (!day) return '';
+      const money = p => p == null ? 'unavailable' : '£' + (p / 100).toFixed(2);
+      return '<section class="health"><strong>UK Energy · ' + esc(day.date) + '</strong>'
+        + '<div>Import ' + money(day.energy) + ' + standing ' + money(day.standing) + ' = ' + money(day.total) + '</div>'
+        + (day.paired ? '<div>Export credit ' + money(day.credit) + ' · Net ' + money(day.net) + '</div>' : '')
+        + '<small>Current tariff estimate · Direct Debit · VAT ' + (day.incVat ? 'included' : 'excluded')
+        + (day.stale ? ' · Stale' : '') + '</small></section>';
+    }
     function render(d) {
       const el = document.getElementById('content');
       const planOpen = document.getElementById('plan-periods')?.open;
@@ -248,7 +258,7 @@
         + freshnessHtml(d, 'Device refresh') + '<div class="grid">' + cells + '</div>'
         + (d.tariff && d.tariff.length ? '<section class="health"><strong>' + esc(d.tariff[0])
           + '</strong><div>' + d.tariff.slice(1).map(esc).join('<br>') + '</div></section>' : '')
-        + breakdownHtml(d) + liveHtml(d) + dispatchHtml(d) + effectiveHtml(d)
+        + energyHtml(d.energyDay) + breakdownHtml(d) + liveHtml(d) + dispatchHtml(d) + effectiveHtml(d)
         + planHtml(d, planOpen) + healthHtml(d, healthOpen);
       if (focusId === 'plan-periods-toggle' || focusId === 'data-health-toggle') document.getElementById(focusId)?.focus();
     }
