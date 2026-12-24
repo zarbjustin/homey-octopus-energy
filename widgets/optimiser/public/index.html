@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <script type="text/javascript" src="/homey.js" data-origin="widget"></script>
+  <script src="./flexible.js"></script>
   <style>
     html, body { margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--homey-text-color, #222); padding: 12px 14px; }
@@ -31,6 +32,11 @@
     input { background: transparent; color: inherit; border: 1px solid #888; border-radius: 6px; padding: 5px; width: 5em; }
     input[type=time] { width: 8em; }
     form button { padding: 7px 12px; background: #075985; color: white; }
+    #scenarios { flex: 1 0 100%; min-width: 0; }
+    #scenarios input[type=text] { width: 100%; box-sizing: border-box; }
+    #scenarios label { margin: 5px 0; }
+    #scenarios .choice { display: flex; align-items: center; font-size: 12px; }
+    #scenarios .choice input { width: auto; }
     #advice::first-line { font-weight: 700; font-size: 13px; }
     #advice { display: block; line-height: 1.5; white-space: pre-line; }
   </style>
@@ -46,6 +52,19 @@
       <label>kWh<input name="energy" type="number" min="0.01" max="500" step="0.01" required value="2"></label>
       <label>Finish by · Homey time<input name="by" type="time" required value="07:00"></label>
       <label id="losses" hidden>Storage efficiency % (optional)<input name="efficiency" type="number" min="0.1" max="100" step="0.1"></label>
+      <details id="scenarios">
+        <summary>Flexible load, solar and storage</summary>
+        <label class="choice"><input name="interruptible" type="checkbox">This load can pause between half-hours</label>
+        <p id="profile-hint">Compare once to see the first half-hour and number of values. Forecasts stay in this widget.</p>
+        <label>Solar generation · kWh per half-hour<input type="text" name="solar" maxlength="600" placeholder="0, 0.3, 0.8, …"></label>
+        <label>Other demand · kWh per half-hour<input type="text" name="demand" maxlength="600" placeholder="0.2, 0.2, 0.3, …"></label>
+        <div class="metrics">
+          <label>Stored kWh<input name="stored" type="number" step="any"></label>
+          <label>Reserve kWh<input name="reserve" type="number" step="any"></label>
+          <label>Discharge efficiency %<input name="discharge" type="number" step="any"></label>
+        </div>
+        <div class="estimate">Optional estimates for this load only. Each uses the same grid schedule. Solar and storage are separate. Weather, household use, storage power limits and lost export revenue can change the result.</div>
+      </details>
       <button type="submit">Compare</button>
     </form>
     <output id="advice" aria-live="polite"></output>
@@ -145,7 +164,48 @@
     var active = false;
     var selection = '';
     var finish = null;
-    function describe(data) {
+    var solarStart = null;
+    var storedStart = null;
+    function scenarios(p, clock, form) {
+      if (!p.slots || typeof flexible !== 'function') return [];
+      const first = p.slots[0]?.start;
+      const hint = document.getElementById('profile-hint');
+      if (hint) hint.textContent = first
+        ? 'Enter ' + p.slots.length + ' comma-separated values in each forecast, starting ' + clock.format(new Date(first)) + '. Inputs stay here.'
+        : 'No complete future half-hour fits.';
+      const number = value => value.trim() === '' ? NaN : Number(value);
+      const profile = field => field.value.split(',').map(number);
+      const wantsSolar = !!(form.solar.value || form.demand.value);
+      const wantsBattery = !!(form.stored.value || form.reserve.value || form.discharge.value);
+      if (wantsSolar && !solarStart) solarStart = first;
+      if (wantsBattery && !storedStart) storedStart = first;
+      const solarShifted = wantsSolar && solarStart && first !== solarStart;
+      const storageShifted = wantsBattery && storedStart && first !== storedStart;
+      const plan = flexible(p.slots, p.count, p.energy, {
+        interruptible: form.interruptible.checked,
+        solar: solarShifted ? null : profile(form.solar), demand: profile(form.demand),
+        stored: storageShifted ? null : number(form.stored.value), reserve: number(form.reserve.value),
+        efficiency: number(form.discharge.value)
+      });
+      if (!plan) return ['No complete half-hour schedule fits before the deadline.'];
+      const time = i => clock.format(new Date(p.slots[i].start));
+      const block = plan.continuous;
+      const end = new Date(Date.parse(p.slots[block.indices[block.indices.length - 1]].start) + 1800000);
+      const lines = ['', 'Full half-hours · continuous ' + block.cost.toFixed(2) + 'p',
+        time(block.indices[0]) + ' – ' + clock.format(end)];
+      if (plan.split) {
+        lines.push('Interruptible ' + plan.split.cost.toFixed(2) + 'p · save ' + (block.cost - plan.split.cost).toFixed(2)
+          + 'p vs continuous', 'Start each half-hour at ' + plan.split.indices.map(time).join(', '));
+      }
+      if (solarShifted || storageShifted) lines.push('The first slot changed. Update the affected estimates.');
+      if (wantsSolar || wantsBattery) lines.push('Estimated grid cost for the ' + (plan.split ? 'interruptible' : 'continuous') + ' load');
+      if (wantsSolar) lines.push(plan.solar ? 'With forecast surplus · ' + plan.solar.cost.toFixed(2) + 'p'
+        : 'Solar unavailable · enter both complete forecasts using non-negative values.');
+      if (wantsBattery) lines.push(plan.battery ? 'With storage alone · ' + plan.battery.cost.toFixed(2) + 'p'
+        : 'Storage unavailable · enter stored energy, reserve and efficiency above 0 up to 100%.');
+      return lines;
+    }
+    function describe(data, form) {
       if (data.error) return data.error;
       var p = data.load;
       var clock = new Intl.DateTimeFormat('en-GB', {
@@ -177,7 +237,7 @@
         if (s.storage) lines.push('Store at ' + s.storage.efficiency + '% · buy ' + s.storage.gridKwh
           + ' kWh to cover losses · ' + s.storage.cost + 'p');
       }
-      return lines.join('\n');
+      return lines.concat(form ? scenarios(p, clock, form) : []).join('\n');
     }
     function size() { HomeyRef.setHeight(document.body.scrollHeight); }
     function clearAdvice() {
@@ -200,7 +260,7 @@
         var data = await HomeyRef.api('GET', path);
         if (request === version) {
           if (data.load) finish = data.load.deadline;
-          output.textContent = describe(data);
+          output.textContent = describe(data, form);
         }
       } catch (err) {
         if (request === version) output.textContent = 'Unable to compare cached rates.';
@@ -211,7 +271,16 @@
       if (!HomeyRef) return;
       try {
         var pair = meters();
-        if (selection !== JSON.stringify(pair)) clearAdvice();
+        if (selection !== JSON.stringify(pair)) {
+          clearAdvice();
+          if (selection) {
+            const fields = document.getElementById('load-form').elements;
+            for (const key of ['solar', 'demand', 'stored', 'reserve', 'discharge']) fields[key].value = '';
+            fields.interruptible.checked = false;
+            solarStart = null;
+            storedStart = null;
+          }
+        }
         selection = JSON.stringify(pair);
         document.getElementById('losses').hidden = !pair.output;
         if (active) compare();
@@ -231,7 +300,12 @@
     function onHomeyReady(Homey) {
       HomeyRef = Homey;
       document.getElementById('comparison').addEventListener('toggle', size);
-      document.getElementById('load-form').addEventListener('input', clearAdvice);
+      document.getElementById('scenarios')?.addEventListener('toggle', size);
+      document.getElementById('load-form').addEventListener('input', function (event) {
+        if (['solar', 'demand'].includes(event.target.name)) solarStart = null;
+        if (event.target.name === 'stored') storedStart = null;
+        clearAdvice();
+      });
       document.getElementById('load-form').addEventListener('submit', function (event) {
         event.preventDefault();
         clearAdvice();
