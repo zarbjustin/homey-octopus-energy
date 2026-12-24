@@ -4,7 +4,7 @@ import Homey from 'homey';
 import { SavingSessionsPoller } from './lib/SavingSessionsPoller';
 import { DispatchPoller } from './lib/DispatchPoller';
 import {
-  Dispatch, KrakenClient, AccountIogTariff, IogResolveDiagnostic, KrakenApiError, SupersededAccountRequestError,
+  KrakenClient, AccountIogTariff, IogResolveDiagnostic, KrakenApiError, SupersededAccountRequestError,
 } from './lib/KrakenClient';
 import { SmartFlexDevice, DispatchView, DispatchEligibility } from './lib/dispatch/types';
 import { deviceEligibility, dispatchFailure } from './lib/dispatch/eligibility';
@@ -34,14 +34,6 @@ module.exports = class OctopusEnergyApp extends Homey.App {
   private balanceInflight = new Map<string, Promise<number>>();
 
   private krakenClients = new Map<string, { apiKey: string; client: KrakenClient }>();
-
-  private plannedDispatchCache = new Map<string, { value: Dispatch[]; ts: number }>();
-
-  private plannedDispatchInflight = new Map<string, Promise<Dispatch[]>>();
-
-  private completedDispatchCache = new Map<string, { value: Dispatch[]; ts: number }>();
-
-  private completedDispatchInflight = new Map<string, Promise<Dispatch[]>>();
 
   private deviceCache = new Map<string, { value: SmartFlexDevice[]; ts: number }>();
 
@@ -86,15 +78,15 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     return client;
   }
 
+  isCurrentKrakenClient(accountNumber: string, client: KrakenClient): boolean {
+    return this.krakenClients.get(accountNumber)?.client === client;
+  }
+
   /** Clear values tied to credentials that have just been repaired/replaced. */
   invalidateAccountCaches(accountNumber: string): void {
     this.krakenClients.delete(accountNumber);
     this.balanceCache.delete(accountNumber);
     this.balanceInflight.delete(accountNumber);
-    this.plannedDispatchCache.delete(accountNumber);
-    this.plannedDispatchInflight.delete(accountNumber);
-    this.completedDispatchCache.delete(accountNumber);
-    this.completedDispatchInflight.delete(accountNumber);
     this.deviceCache.delete(accountNumber);
     this.deviceInflight.delete(accountNumber);
     this.flexPlannedCache.delete(accountNumber);
@@ -211,7 +203,7 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     if (inflight) return inflight;
     const request: Promise<number> = client.getBalance(accountNumber)
       .then((value) => {
-        if (this.krakenClients.get(accountNumber)?.client !== client || this.balanceInflight.get(accountNumber) !== request) {
+        if (!this.isCurrentKrakenClient(accountNumber, client) || this.balanceInflight.get(accountNumber) !== request) {
           throw new SupersededAccountRequestError();
         }
         this.balanceCache.set(accountNumber, { value, ts: Date.now() });
@@ -222,40 +214,6 @@ module.exports = class OctopusEnergyApp extends Homey.App {
         if (this.balanceInflight.get(accountNumber) === request) this.balanceInflight.delete(accountNumber);
       });
     this.balanceInflight.set(accountNumber, request);
-    return request;
-  }
-
-  /** Planned dispatches shared by the poller and all devices on an account. */
-  async getCachedPlannedDispatches(apiKey: string, accountNumber: string): Promise<Dispatch[]> {
-    const cached = this.plannedDispatchCache.get(accountNumber);
-    if (cached && Date.now() - cached.ts < 60_000) return cached.value;
-    const inflight = this.plannedDispatchInflight.get(accountNumber);
-    if (inflight) return inflight;
-    const request = this.getKrakenClient(apiKey, accountNumber).getPlannedDispatches(accountNumber)
-      .then((value) => {
-        this.plannedDispatchCache.set(accountNumber, { value, ts: Date.now() });
-        this.trimMap(this.plannedDispatchCache);
-        return value;
-      })
-      .finally(() => this.plannedDispatchInflight.delete(accountNumber));
-    this.plannedDispatchInflight.set(accountNumber, request);
-    return request;
-  }
-
-  /** Completed dispatches change slowly, so share them for four minutes. */
-  async getCachedCompletedDispatches(apiKey: string, accountNumber: string): Promise<Dispatch[]> {
-    const cached = this.completedDispatchCache.get(accountNumber);
-    if (cached && Date.now() - cached.ts < 4 * 60_000) return cached.value;
-    const inflight = this.completedDispatchInflight.get(accountNumber);
-    if (inflight) return inflight;
-    const request = this.getKrakenClient(apiKey, accountNumber).getCompletedDispatches(accountNumber)
-      .then((value) => {
-        this.completedDispatchCache.set(accountNumber, { value, ts: Date.now() });
-        this.trimMap(this.completedDispatchCache);
-        return value;
-      })
-      .finally(() => this.completedDispatchInflight.delete(accountNumber));
-    this.completedDispatchInflight.set(accountNumber, request);
     return request;
   }
 
@@ -270,7 +228,7 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     if (inflight) return inflight;
     const request = client.getDevices(accountNumber)
       .then((value) => {
-        if (this.krakenClients.get(accountNumber)?.client !== client) {
+        if (!this.isCurrentKrakenClient(accountNumber, client)) {
           throw new Error('Device discovery superseded by credential change');
         }
         this.dispatchEligibility.delete(accountNumber); // fresh evidence invalidates negative cache
@@ -303,13 +261,14 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     if (!this.flexPlannedInflight.has(accountNumber)) {
       let planFailure: DispatchEligibility | undefined;
       const publishEvidence = (value: DispatchEligibility): void => {
-        if (this.krakenClients.get(accountNumber)?.client !== client) {
+        if (!this.isCurrentKrakenClient(accountNumber, client)) {
           throw new Error('Dispatch acquisition superseded by credential change');
         }
         this.setDispatchEligibility(accountNumber, value);
       };
       const request = (async () => {
         const devices = await this.getCachedDevices(apiKey, accountNumber);
+        if (!this.isCurrentKrakenClient(accountNumber, client)) throw new SupersededAccountRequestError();
         const evidence = deviceEligibility(devices);
         if (!devices.length) {
           // No smart-flex device at all: preserve the legacy account-scoped
@@ -356,7 +315,7 @@ module.exports = class OctopusEnergyApp extends Homey.App {
           .flatMap((r) => r.value);
       })()
         .then((value) => {
-          if (this.krakenClients.get(accountNumber)?.client !== client) {
+          if (!this.isCurrentKrakenClient(accountNumber, client)) {
             throw new Error('Dispatch acquisition superseded by credential change');
           }
           recovery.success('dispatch');
@@ -365,7 +324,7 @@ module.exports = class OctopusEnergyApp extends Homey.App {
           return value;
         })
         .catch((err) => {
-          if (this.krakenClients.get(accountNumber)?.client === client) {
+          if (this.isCurrentKrakenClient(accountNumber, client)) {
             recovery.failure('dispatch', err);
             this.setDispatchEligibility(accountNumber, planFailure ?? dispatchFailure(err));
           }
@@ -420,7 +379,7 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     if (inflight) return inflight;
     const request = client.getCompletedDispatchWindows(accountNumber)
       .then((value) => {
-        if (this.krakenClients.get(accountNumber)?.client !== client) {
+        if (!this.isCurrentKrakenClient(accountNumber, client)) {
           throw new Error('Completed dispatch read superseded by credential change');
         }
         recovery.success('completed');
@@ -429,7 +388,7 @@ module.exports = class OctopusEnergyApp extends Homey.App {
         return value;
       })
       .catch((err) => {
-        if (this.krakenClients.get(accountNumber)?.client === client) recovery.failure('completed', err);
+        if (this.isCurrentKrakenClient(accountNumber, client)) recovery.failure('completed', err);
         throw err;
       })
       .finally(() => {
@@ -468,7 +427,7 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     const request: Promise<AccountIogTariff | null> = client
       .getActiveIogTariff(accountNumber, tariffCode, productCode, captureDiag)
       .then((value) => {
-        if (this.krakenClients.get(accountNumber)?.client !== client || this.iogTariffInflight.get(key) !== request) {
+        if (!this.isCurrentKrakenClient(accountNumber, client) || this.iogTariffInflight.get(key) !== request) {
           throw new SupersededAccountRequestError();
         }
         // A resolved household schedule is effectively fixed (day/night rates

@@ -21,11 +21,12 @@ test('account caches deduplicate balance and dispatch requests', async (t) => {
   t.mock.method(KrakenClient.prototype, 'getBalance', async () => {
     balanceCalls += 1; return 12;
   });
+  t.mock.method(KrakenClient.prototype, 'getDevices', async () => []);
   t.mock.method(KrakenClient.prototype, 'getPlannedDispatches', async () => {
     plannedCalls += 1;
     return [{ start: '2026-01-01T00:00:00Z', end: '2026-01-01T00:30:00Z' }];
   });
-  t.mock.method(KrakenClient.prototype, 'getCompletedDispatches', async () => {
+  t.mock.method(KrakenClient.prototype, 'getCompletedDispatchWindows', async () => {
     completedCalls += 1;
     return [];
   });
@@ -34,10 +35,10 @@ test('account caches deduplicate balance and dispatch requests', async (t) => {
   await Promise.all([
     app.getCachedBalance('key', 'A-ONE'),
     app.getCachedBalance('key', 'A-ONE'),
-    app.getCachedPlannedDispatches('key', 'A-ONE'),
-    app.getCachedPlannedDispatches('key', 'A-ONE'),
-    app.getCachedCompletedDispatches('key', 'A-ONE'),
-    app.getCachedCompletedDispatches('key', 'A-ONE'),
+    app.getFlexPlanned('key', 'A-ONE'),
+    app.getFlexPlanned('key', 'A-ONE'),
+    app.getCachedCompletedWindows('key', 'A-ONE'),
+    app.getCachedCompletedWindows('key', 'A-ONE'),
   ]);
 
   assert.equal(balanceCalls, 1);

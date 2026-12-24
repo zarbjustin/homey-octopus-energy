@@ -1,14 +1,17 @@
 # AI and LLM Handover
 
-Last updated: 10 December 2026. Authoritative current-state entry point. Older
+Last updated: 21 December 2026. Authoritative current-state entry point. Older
 candidate/next markers in historical records are not current instructions.
 
-## Sprint 4 offline candidate
+## Sprint 5 charging schedule reads
 
-Branch `fix/bounded-reads-key-rotation` bounds provider responses and consumption
-backfills, honours rate-limit cooldowns, and rejects late balance and tariff
-updates after a key change. All 843 offline tests pass. Hardware behaviour and
-production response sizes remain unverified.
+The local `fix/dispatch-key-rotation` branch removes two unused dispatch caches.
+The poller discards a superseded read before it can update the schedule,
+eligibility or Flow events. All 855 tests passed offline, including both
+response orders for legacy plans, device plans and completed windows.
+
+Sprint 4 merged in PR #75 as `d5cf740`. Its dry run validated the existing
+v1.0.45 release and skipped publishing. Hardware acceptance remains open.
 
 ## Intelligent Go Boost and Cancel
 
