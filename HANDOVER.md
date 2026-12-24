@@ -10,7 +10,16 @@ Last updated: 24 December 2026
 
 ## Current state
 
-- **24 December 2026 — Sprints 6–11, local candidate.** Sprint 5 merged in
+- **24 December 2026 — Sprints 12–16, local only.** Based on PR #77
+  `b66f4bc`. Price coverage cards and alerts (`9ec5125`), UK Energy
+  estimates (`4414867`), account calendar (`a54bba0`), tariff replay
+  (`33f3009`), flexible loads (`eaf2783`) and export-point checks
+  (`9b12f2b`). Node 22.23.4 passed 932 offline tests, build, lint, offline
+  production audit and publish validation with the two expected warnings.
+  No publication, install or Homey changes. See the
+  [implementation and remaining gates](docs/reviews/community-sprints-2026-12.md).
+
+- **24 December 2026 — Sprints 6–11, merged in PR #77.** Sprint 5 merged in
   PR #76 as `7ec203f`. Protected both session feeds against replaced clients,
   clarified gas and planned charging, added dashboard device selection, daily
   ranking Flows, cached tariff explanations, optional health alerts and
