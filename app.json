@@ -785,6 +785,126 @@
         ]
       },
       {
+        "id": "price_coverage_restored",
+        "title": {
+          "en": "Price coverage was restored"
+        },
+        "hint": {
+          "en": "Uses the hours ahead set in the app. A gap or untrustworthy source loses coverage. Only a complete successful refresh restores it. No startup replay."
+        },
+        "tokens": [
+          {
+            "type": "number",
+            "name": "hours",
+            "title": {
+              "en": "Hours ahead"
+            }
+          },
+          {
+            "type": "string",
+            "name": "state",
+            "title": {
+              "en": "Coverage state"
+            }
+          },
+          {
+            "type": "string",
+            "name": "reason",
+            "title": {
+              "en": "Explanation"
+            }
+          },
+          {
+            "type": "string",
+            "name": "gap",
+            "title": {
+              "en": "First missing price (UTC if known)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "through",
+            "title": {
+              "en": "Checked until (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "last_success",
+            "title": {
+              "en": "Last price update (UTC if known)"
+            }
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          }
+        ]
+      },
+      {
+        "id": "price_coverage_lost",
+        "title": {
+          "en": "Price coverage was lost"
+        },
+        "hint": {
+          "en": "Uses the hours ahead set in the app. A gap or untrustworthy source loses coverage. Only a complete successful refresh restores it. No startup replay."
+        },
+        "tokens": [
+          {
+            "type": "number",
+            "name": "hours",
+            "title": {
+              "en": "Hours ahead"
+            }
+          },
+          {
+            "type": "string",
+            "name": "state",
+            "title": {
+              "en": "Coverage state"
+            }
+          },
+          {
+            "type": "string",
+            "name": "reason",
+            "title": {
+              "en": "Explanation"
+            }
+          },
+          {
+            "type": "string",
+            "name": "gap",
+            "title": {
+              "en": "First missing price (UTC if known)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "through",
+            "title": {
+              "en": "Checked until (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "last_success",
+            "title": {
+              "en": "Last price update (UTC if known)"
+            }
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          }
+        ]
+      },
+      {
         "id": "daily_cheapest_left",
         "title": {
           "en": "A daily cheapest period ended"
@@ -1854,6 +1974,35 @@
         "hint": {
           "en": "Whether an Octopus Power Up free-electricity session is running right now."
         }
+      },
+      {
+        "id": "prices_cover_until",
+        "title": {
+          "en": "Prices !{{cover|do not cover}} the whole period"
+        },
+        "hint": {
+          "en": "Requires fresh, unambiguous published rates from now to the next Homey-local HH:MM or fixed UTC timestamp with milliseconds. Unknown stops both normal and inverted checks."
+        },
+        "titleFormatted": {
+          "en": "Prices !{{cover|do not cover}} the whole period until [[by]]"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "type": "text",
+            "name": "by",
+            "title": {
+              "en": "Finish (HH:MM or fixed UTC timestamp)"
+            },
+            "placeholder": {
+              "en": "07:00"
+            }
+          }
+        ]
       },
       {
         "id": "daily_cheapest_now",
@@ -3054,6 +3203,72 @@
       }
     ],
     "actions": [
+      {
+        "id": "price_coverage_status",
+        "title": {
+          "en": "Check price coverage"
+        },
+        "hint": {
+          "en": "Read cached prices until the next Homey-local time or fixed UTC finish. Returns complete, gap or unknown."
+        },
+        "titleFormatted": {
+          "en": "Check price coverage until [[by]]"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "type": "text",
+            "name": "by",
+            "title": {
+              "en": "Finish (HH:MM or fixed UTC timestamp)"
+            },
+            "placeholder": {
+              "en": "07:00"
+            }
+          }
+        ],
+        "tokens": [
+          {
+            "type": "string",
+            "name": "state",
+            "title": {
+              "en": "Coverage state"
+            }
+          },
+          {
+            "type": "string",
+            "name": "reason",
+            "title": {
+              "en": "Explanation"
+            }
+          },
+          {
+            "type": "string",
+            "name": "gap",
+            "title": {
+              "en": "First missing price (UTC if known)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "through",
+            "title": {
+              "en": "Checked until (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "last_success",
+            "title": {
+              "en": "Last price update (UTC if known)"
+            }
+          }
+        ]
+      },
       {
         "id": "compare_run_now",
         "title": {

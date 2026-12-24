@@ -3,7 +3,8 @@
 import Homey from 'homey';
 import { OctopusClient, FuelType, OctopusApiError } from './OctopusClient';
 import { BackgroundRecovery } from './BackgroundRecovery';
-import { compareLoad, compareSurplus } from './planning/loadAdvice';
+import { inspectCoverage, Coverage } from './pricing/coverage';
+import { compareLoad, compareSurplus, finishTime } from './planning/loadAdvice';
 import { tariffStatus } from './pricing/tariffStatus';
 import { buildPriceWidgetDay } from './pricing/widgetDay';
 import { ResponseLimitError } from './http';
@@ -769,6 +770,36 @@ export class OctopusMeterDevice extends Homey.Device {
     return compareSurplus(load, meter.rates, efficiency);
   }
 
+  protected coverageHours(): number {
+    const hours = Number(this.homey.settings?.get('coverage_hours'));
+    return Number.isInteger(hours) && hours >= 1 && hours <= 24 ? hours : 6;
+  }
+
+  getPriceCoverage(by?: string) {
+    const now = Date.now();
+    const end = by === undefined ? now + this.coverageHours() * 3600000
+      : finishTime(by, this.homey.clock.getTimezone(), now);
+    if (end <= now || end - now > 25 * 3600000) throw new Error('Choose a future finish within 25 hours.');
+    const fresh = this.getDataFreshness();
+    const { prices } = fresh.sources;
+    const recovery = this.backgroundRecovery().state('prices');
+    let result: Coverage = inspectCoverage(this.rates, now, end, this.vatInc());
+    let reason = '';
+    if (recovery) {
+      reason = recovery.authBlocked ? 'Check API credentials'
+        : `Price request failed (${recovery.status ?? 'network'}), retry after ${new Date(recovery.retryAt).toISOString()}`;
+    } else if (this.isTwoRegisterTariff() || this.rateSource !== 'rest') reason = 'Published single-register rates required';
+    else if (fresh.problem || prices?.state !== 'current' || (prices.ageMs ?? 0) < 0) reason = 'Price source stale or unavailable';
+    if (reason) result = { ...result, state: 'unknown', reason };
+    return {
+      state: result.state,
+      reason: result.reason,
+      gap: result.gapAt === null ? '' : new Date(result.gapAt).toISOString(),
+      through: new Date(end).toISOString(),
+      last_success: prices?.updatedAt || '',
+    };
+  }
+
   getTariffStatus(): string[] {
     const { sources } = this.getDataFreshness();
     const {
@@ -780,7 +811,7 @@ export class OctopusMeterDevice extends Homey.Device {
       else if (/^GO(?:-|$)/i.test(productCode ?? '')) tariff = `Octopus Go · ${tariff}`;
       else if (/^AGILE(?:-|$)/i.test(productCode ?? '')) tariff = `Agile Octopus · ${tariff}`;
     }
-    return tariffStatus({
+    const lines = tariffStatus({
       now: Date.now(),
       rates: this.rates,
       incVat: this.vatInc(),
@@ -793,6 +824,13 @@ export class OctopusMeterDevice extends Homey.Device {
       recovery: this.backgroundRecovery().state('prices'),
       agreementRecovery: this.backgroundRecovery().state('tariff'),
     });
+    if (fuel === 'electricity' && !isExport) {
+      const c = this.getPriceCoverage();
+      lines.push(`Next ${this.coverageHours()} h · ${c.reason}`);
+      if (c.gap) lines.push(`First gap · ${c.gap}`);
+      if (c.last_success) lines.push(`Last price update · ${c.last_success}`);
+    }
+    return lines;
   }
 
   private observedSources?: Map<string, FreshnessState>;

@@ -158,3 +158,51 @@ test('every widget requests a choice when multiple meters are eligible', async (
     assert.match((await api.getData({ homey, query: {} })).error, /Choose a meter/);
   }
 });
+
+test('coverage Flows distinguish a confirmed gap from unknown, suppress repeats and require real recovery', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: base });
+  const device = fixture(rows(base, 48));
+  const flow = await listeners();
+  const args = { device, by: '06:00' };
+  const fired = [];
+  const notes = [];
+  const settings = { notify_price_coverage: true, coverage_hours: 6 };
+  device.homey.settings = { get: (key) => settings[key] };
+  device.getName = () => 'Example';
+  device.trigger = (name, tokens) => fired.push({ name, tokens });
+  device.notify = async (message) => notes.push(message);
+  device.client = new Proxy({}, { get: () => assert.fail('Unexpected fetch') });
+  assert.equal(await flow.prices_cover_until(args), true);
+  device.afterPriceRefresh(true);
+  device.rates.splice(3, 1);
+  assert.equal(await flow.prices_cover_until(args), false);
+  assert.equal((await flow.price_coverage_status(args)).gap, time(base, 3));
+  device.afterPriceRefresh(true);
+  device.afterPriceRefresh(true);
+  device.rates = rows(base, 48);
+  device.rates[3].value_inc_vat = -45;
+  device.afterPriceRefresh(true);
+  for (const status of [403, 429]) {
+    device.backgroundRecovery().failure('prices', { status }, base);
+    device.afterPriceRefresh(false);
+    await assert.rejects(flow.prices_cover_until(args), new RegExp(String(status)));
+    await assert.rejects(async () => !(await flow.prices_cover_until(args)), new RegExp(String(status)));
+  }
+  device.backgroundRecovery().success('prices');
+  device.afterPriceRefresh(false);
+  assert.equal(notes.length, 3, 'retry timer cannot imply recovery');
+  device.afterPriceRefresh(true);
+  assert.deepEqual(fired.map((r) => r.name), [
+    'price_coverage_lost', 'price_coverage_restored', 'price_coverage_lost', 'price_coverage_restored',
+  ]);
+  assert.equal(notes.length, 4);
+  settings.notify_price_coverage = false;
+  settings.coverage_hours = 12;
+  device.rates = rows(base, 12);
+  device.afterPriceRefresh(true);
+  assert.equal(fired.length, 4, 'new setting seeds silently');
+  await assert.rejects(flow.prices_cover_until({ device, by: time(base, -1) }));
+  device.getDataFreshness = () => ({ sources: { prices: { state: 'stale' } } });
+  await assert.rejects(flow.prices_cover_until(args), /stale/);
+  assert.equal(notes.length, 4);
+});

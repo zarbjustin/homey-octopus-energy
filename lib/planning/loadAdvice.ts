@@ -35,7 +35,7 @@ export interface LoadRequest {
   rates: Rate[]; incVat: boolean; carbon?: CarbonForecastPoint[];
 }
 
-function finishTime(by: string, zone: string, now: number): number {
+export function finishTime(by: string, zone: string, now: number): number {
   // A concrete UTC finish stays fixed when the dashboard refreshes.
   if (typeof by === 'string' && by.endsWith('Z')) {
     const instant = Date.parse(by);
