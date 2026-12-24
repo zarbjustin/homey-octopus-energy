@@ -3,6 +3,11 @@
     "en": "Energy Optimiser",
     "nl": "Energieoptimalisatie"
   },
+  "devices": {
+    "type": "app",
+    "singular": false,
+    "filter": { "capabilities": "octopus_price_level|octopus_earnings_today" }
+  },
   "settings": [
     {
       "id": "device",

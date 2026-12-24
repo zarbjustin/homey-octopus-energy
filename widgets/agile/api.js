@@ -8,6 +8,7 @@ module.exports = {
     const driver = homey.drivers.getDriver('electricity');
     const devices = driver.getDevices();
     const wanted = query && query.id;
+    if (!wanted && devices.length > 1) return { error: 'Choose a meter in widget settings.' };
     const device = wanted
       ? devices.find((d) => d.getData().id === wanted)
       : devices[0];

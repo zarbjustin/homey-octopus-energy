@@ -1,5 +1,5 @@
 {
   "id": "dispatch_ended",
   "title": { "en": "A smart-charge dispatch ended" },
-  "hint": { "en": "Triggers when an Intelligent Octopus Go smart-charge dispatch finishes." }
+  "hint": { "en": "A scheduled Intelligent Octopus Go window has ended. This does not confirm EV power draw." }
 }

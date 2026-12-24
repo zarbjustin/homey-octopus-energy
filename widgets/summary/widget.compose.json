@@ -1,5 +1,10 @@
 {
   "name": { "en": "Octopus Summary" },
+  "devices": {
+    "type": "app",
+    "singular": true,
+    "filter": { "capabilities": "measure_octopus_balance" }
+  },
   "settings": [
     {
       "id": "device",

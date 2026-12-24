@@ -2,6 +2,11 @@
   "name": {
     "en": "Octopus Price"
   },
+  "devices": {
+    "type": "app",
+    "singular": true,
+    "filter": { "capabilities": "octopus_price_level" }
+  },
   "settings": [
     {
       "id": "device",

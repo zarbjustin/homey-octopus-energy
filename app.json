@@ -33,6 +33,11 @@
   },
   "permissions": [],
   "api": {
+    "getTariffStatus": {
+      "method": "GET",
+      "path": "/tariff/status",
+      "public": false
+    },
     "getSupportSnapshot": {
       "method": "GET",
       "path": "/support/snapshot",
@@ -290,7 +295,7 @@
           "en": "A smart-charge dispatch ended"
         },
         "hint": {
-          "en": "Triggers when an Intelligent Octopus Go smart-charge dispatch finishes."
+          "en": "A scheduled Intelligent Octopus Go window has ended. This does not confirm EV power draw."
         }
       },
       {
@@ -299,7 +304,7 @@
           "en": "A smart-charge dispatch started"
         },
         "hint": {
-          "en": "Triggers when Intelligent Octopus Go begins a planned smart-charge dispatch."
+          "en": "A scheduled Intelligent Octopus Go window has begun. This does not confirm EV power draw."
         },
         "tokens": [
           {
@@ -776,6 +781,70 @@
               "en": "Usage (kWh)"
             },
             "example": 22.4
+          }
+        ]
+      },
+      {
+        "id": "daily_cheapest_left",
+        "title": {
+          "en": "A daily cheapest period ended"
+        },
+        "titleFormatted": {
+          "en": "Left today’s [[count]] cheapest half-hours"
+        },
+        "hint": {
+          "en": "Match the Electricity Prices widget’s count on this meter. Earlier times win ties. Requires a complete day of half-hour rates. Observed on price refresh. No startup or missed-period replay."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "type": "number",
+            "name": "count",
+            "min": 1,
+            "max": 24,
+            "step": 1,
+            "placeholder": {
+              "en": "6"
+            },
+            "title": {
+              "en": "Half-hours"
+            }
+          }
+        ]
+      },
+      {
+        "id": "daily_cheapest_entered",
+        "title": {
+          "en": "A daily cheapest period started"
+        },
+        "titleFormatted": {
+          "en": "Entered today’s [[count]] cheapest half-hours"
+        },
+        "hint": {
+          "en": "Match the Electricity Prices widget’s count on this meter. Earlier times win ties. Requires a complete day of half-hour rates. Observed on price refresh. No startup or missed-period replay."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "type": "number",
+            "name": "count",
+            "min": 1,
+            "max": 24,
+            "step": 1,
+            "placeholder": {
+              "en": "6"
+            },
+            "title": {
+              "en": "Half-hours"
+            }
           }
         ]
       },
@@ -1765,7 +1834,7 @@
           "en": "A smart-charge dispatch !{{is|is not}} active"
         },
         "hint": {
-          "en": "Whether Intelligent Octopus Go is currently running a smart-charge dispatch."
+          "en": "An Intelligent Octopus Go charging window is scheduled now. It does not confirm EV power draw or the household unit rate."
         }
       },
       {
@@ -1785,6 +1854,38 @@
         "hint": {
           "en": "Whether an Octopus Power Up free-electricity session is running right now."
         }
+      },
+      {
+        "id": "daily_cheapest_now",
+        "title": {
+          "en": "Now !{{is|is not}} one of today’s cheapest half-hours"
+        },
+        "titleFormatted": {
+          "en": "Now !{{is|is not}} one of today’s [[count]] cheapest half-hours"
+        },
+        "hint": {
+          "en": "Match the Electricity Prices widget’s count on this meter. Earlier times win ties. Requires a complete day of half-hour rates. Colours show price bands. For Go use the off-peak card."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "type": "number",
+            "name": "count",
+            "min": 1,
+            "max": 24,
+            "step": 1,
+            "placeholder": {
+              "en": "6"
+            },
+            "title": {
+              "en": "Half-hours"
+            }
+          }
+        ]
       },
       {
         "id": "go_off_peak_active",
@@ -2953,6 +3054,112 @@
       }
     ],
     "actions": [
+      {
+        "id": "compare_run_now",
+        "title": {
+          "en": "Compare running now with waiting"
+        },
+        "titleFormatted": {
+          "en": "Compare [[duration]] h using [[energy]] kWh by [[by]]"
+        },
+        "hint": {
+          "en": "Compare a constant load now and at later half-hour starts. Use the next HH:MM in Homey time or a fixed UTC timestamp with milliseconds. Requires complete prices. No equipment is controlled."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "type": "number",
+            "name": "duration",
+            "min": 0.5,
+            "max": 12,
+            "step": 0.5,
+            "title": {
+              "en": "Hours"
+            },
+            "placeholder": {
+              "en": "2"
+            }
+          },
+          {
+            "type": "number",
+            "name": "energy",
+            "min": 0.01,
+            "max": 500,
+            "step": 0.01,
+            "title": {
+              "en": "Estimated energy (kWh)"
+            },
+            "placeholder": {
+              "en": "2"
+            }
+          },
+          {
+            "type": "text",
+            "name": "by",
+            "title": {
+              "en": "Finish by (HH:MM)"
+            },
+            "placeholder": {
+              "en": "07:00"
+            }
+          }
+        ],
+        "tokens": [
+          {
+            "type": "boolean",
+            "name": "wait",
+            "title": {
+              "en": "Cheaper to wait"
+            }
+          },
+          {
+            "type": "string",
+            "name": "start",
+            "title": {
+              "en": "Recommended start (ISO)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "end",
+            "title": {
+              "en": "Finish (ISO)"
+            }
+          },
+          {
+            "type": "number",
+            "name": "now_pence",
+            "title": {
+              "en": "Estimated cost now (p)"
+            }
+          },
+          {
+            "type": "number",
+            "name": "best_pence",
+            "title": {
+              "en": "Recommended cost (p)"
+            }
+          },
+          {
+            "type": "number",
+            "name": "saving_pence",
+            "title": {
+              "en": "Estimated saving (p)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "carbon_difference",
+            "title": {
+              "en": "Forecast CO₂ reduction (g) or Unavailable"
+            }
+          }
+        ]
+      },
       {
         "id": "estimate_battery_duration",
         "title": {
@@ -5736,7 +5943,8 @@
       "capabilitiesOptions": {
         "meter_gas": {
           "title": {
-            "en": "Total gas"
+            "en": "Tracked gas usage",
+            "nl": "Bijgehouden gasverbruik"
           }
         },
         "alarm_generic": {
@@ -5824,7 +6032,7 @@
           },
           "value": "m3",
           "hint": {
-            "en": "Smart (SMETS2) gas meters usually report cubic metres; older meters may report kWh."
+            "en": "Choose the unit Octopus reports for your meter. Tracked gas usage adds up the consumption Homey receives and displays it in m³. Use the physical meter display for the register reading."
           },
           "values": [
             {
@@ -5863,6 +6071,13 @@
     "agile": {
       "name": {
         "en": "Electricity Prices"
+      },
+      "devices": {
+        "type": "app",
+        "singular": true,
+        "filter": {
+          "capabilities": "octopus_price_level"
+        }
       },
       "settings": [
         {
@@ -5989,6 +6204,13 @@
       "name": {
         "en": "Carbon Intensity"
       },
+      "devices": {
+        "type": "app",
+        "singular": true,
+        "filter": {
+          "capabilities": "octopus_price_level"
+        }
+      },
       "settings": [
         {
           "id": "device",
@@ -6011,6 +6233,13 @@
     "export": {
       "name": {
         "en": "Export Earnings"
+      },
+      "devices": {
+        "type": "app",
+        "singular": true,
+        "filter": {
+          "capabilities": "octopus_earnings_today"
+        }
       },
       "settings": [
         {
@@ -6036,6 +6265,13 @@
         "en": "Energy Optimiser",
         "nl": "Energieoptimalisatie"
       },
+      "devices": {
+        "type": "app",
+        "singular": false,
+        "filter": {
+          "capabilities": "octopus_price_level|octopus_earnings_today"
+        }
+      },
       "settings": [
         {
           "id": "device",
@@ -6060,6 +6296,13 @@
       "name": {
         "en": "Octopus Price"
       },
+      "devices": {
+        "type": "app",
+        "singular": true,
+        "filter": {
+          "capabilities": "octopus_price_level"
+        }
+      },
       "settings": [
         {
           "id": "device",
@@ -6083,6 +6326,13 @@
       "name": {
         "en": "Octopus Summary"
       },
+      "devices": {
+        "type": "app",
+        "singular": true,
+        "filter": {
+          "capabilities": "measure_octopus_balance"
+        }
+      },
       "settings": [
         {
           "id": "device",
@@ -6105,6 +6355,13 @@
     "timeline": {
       "name": {
         "en": "Price Timeline"
+      },
+      "devices": {
+        "type": "app",
+        "singular": true,
+        "filter": {
+          "capabilities": "octopus_price_level"
+        }
       },
       "settings": [
         {
@@ -6454,8 +6711,8 @@
     "octopus_dispatching": {
       "type": "boolean",
       "title": {
-        "en": "Octopus smart-charging now",
-        "nl": "Octopus laadt nu slim op"
+        "en": "Octopus charging window active",
+        "nl": "Octopus-laadvenster actief"
       },
       "getable": true,
       "setable": false,

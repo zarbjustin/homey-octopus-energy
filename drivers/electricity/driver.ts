@@ -3,6 +3,8 @@
 import Homey from 'homey';
 import { OctopusMeterDriver } from '../../lib/OctopusMeterDriver';
 import { crossedBelow } from '../../lib/rates';
+import type { compareLoad } from '../../lib/planning/loadAdvice';
+import { inDailySelection } from '../../lib/pricing/widgetDay';
 import { slotSelection } from '../../lib/planning/priceAvailability';
 import { CHARGING_PLAN_DECISIONS } from '../../lib/planning/chargingPlan';
 import { estimateBatteryDuration } from '../../lib/planning/batteryDuration';
@@ -21,6 +23,7 @@ interface ElectricityDevice extends Homey.Device {
   cancelChargingPlan(): Promise<void>;
   getThresholdSlots(price: number, within: number): { status: string; slots: Array<{ start: number; end: number; price: number }> };
   isInThresholdSlot(price: number, within: number): boolean;
+  isDailyCheapest(count: number): boolean;
   getConfiguredPriceBand(green: number, yellow: number, orange: number): string;
   getBoundedThresholdSlots(price: number, within: number, duration: number, fallback: boolean, maximum: number): {
     status: string; slots: Array<{ start: number; end: number; price: number }>;
@@ -50,6 +53,7 @@ interface ElectricityDevice extends Homey.Device {
     estimated_cost: number; estimated_emissions: number; extra_price: number;
     carbon_reduction: number; confidence: string; estimate_label: string;
   } | null;
+  getLoadAdvice(duration: number, energy: number, by: string): ReturnType<typeof compareLoad>;
   getCostCarbonPlan(durationHours: number, withinHours: number, greenness: number): {
     available: boolean; activeNow: boolean; start: string | null; end: string | null;
     averagePrice: number | null; averageCarbon: number | null; confidence: string;
@@ -112,6 +116,15 @@ module.exports = class ElectricityDriver extends OctopusMeterDriver {
       .registerRunListener(async (args: Args<{ price: number }>, state: { price: number; previous: number | null }) => (
         crossedBelow(state.price, state.previous, args.price)
       ));
+    flow.getConditionCard('daily_cheapest_now')
+      .registerRunListener(async (args: Args<{ count: number }>) => args.device.isDailyCheapest(args.count));
+    for (const id of ['daily_cheapest_entered', 'daily_cheapest_left']) {
+      flow.getDeviceTriggerCard(id)
+        .registerRunListener(async (args: Args<{ count: number }>, state: { previous: number; rank: number }) => (
+          inDailySelection(state.previous, args.count) !== inDailySelection(state.rank, args.count)
+          && inDailySelection(state.rank, args.count) === (id === 'daily_cheapest_entered')
+        ));
+    }
     flow.getDeviceTriggerCard('cheapest_slot_started')
       .registerRunListener(async (args: Args<{ hours: number }>) => args.device.isCheapestNow(args.hours));
     flow.getDeviceTriggerCard('target_rate_window_started')
@@ -302,6 +315,19 @@ module.exports = class ElectricityDriver extends OctopusMeterDriver {
         await args.device[method](id);
       });
     }
+    flow.getActionCard('compare_run_now')
+      .registerRunListener(async (args: Args<{ duration: number; energy: number; by: string }>) => {
+        const plan = args.device.getLoadAdvice(args.duration, args.energy, args.by);
+        return {
+          wait: plan.wait,
+          start: plan.best.start,
+          end: plan.best.end,
+          now_pence: plan.immediate.cost,
+          best_pence: plan.best.cost,
+          saving_pence: plan.saving,
+          carbon_difference: plan.carbonDifference === null ? 'Unavailable' : String(plan.carbonDifference),
+        };
+      });
     flow.getActionCard('find_cheapest_slot')
       .registerRunListener(async (args: Args<{ within: number; duration: number }>) => {
         const result = args.device.findCheapestSlot(args.within, args.duration);

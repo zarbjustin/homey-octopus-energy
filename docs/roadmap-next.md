@@ -1,19 +1,32 @@
-# Roadmap After v1.0.44 Test
+# Octopus Energy roadmap
 
-Last updated: 21 December 2026
+Last updated: 24 December 2026
 
 ## Current Status and Direction
 
 Current next actions supersede historical candidate/deploy/reply notes below:
 
-Review the local Sprint 5 charging schedule changes. Sprint 4 merged in PR #75
+Review the local Sprints 6–11 candidate based on Sprint 5 (PR #76). The
+[December community review](reviews/community-sprints-2026-12.md) gives
+the proposed sequence and measurable acceptance conditions. These numbers
+belong to the post-review cycle, separate from the historical S73–80 series.
+
+| Sprint | Proposed outcome |
+| --- | --- |
+| 12 | Complete price coverage through a Flow deadline and alert on gaps |
+| 13 | UK net cost dashboard and native Energy integration feasibility |
+| 14 | Unified event calendar and rate overlays |
+| 15 | Daily tariff replay on matched consumption |
+| 16 | Flexible loads and forecast-aware solar scenarios |
+
+Sprint 4 merged in PR #75
 and Sprint 3 merged in PR #74. A later authorised Intelligent
 Go test should verify the named target in Homey’s Flow editor and compare the
 provider-confirmed result with the physical charger. Sprint 2 has merged in
 PR #73. Capture meter totals and timestamps before any installation to assess
 continuity. Historical undercounts require separate evidence.
 
-The Octopus Go candidate is installed on the selected Pro. Homey reports
+At the earlier Octopus Go device check, Homey reported
 current Go rates and lists the Electricity Prices widget and its dashboard
 instance. Visual verification of the overnight block remains open. Review
 any existing Flow using the Optimiser before exercising it on hardware.

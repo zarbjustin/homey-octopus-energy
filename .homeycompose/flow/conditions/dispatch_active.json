@@ -1,5 +1,5 @@
 {
   "id": "dispatch_active",
   "title": { "en": "A smart-charge dispatch !{{is|is not}} active" },
-  "hint": { "en": "Whether Intelligent Octopus Go is currently running a smart-charge dispatch." }
+  "hint": { "en": "An Intelligent Octopus Go charging window is scheduled now. It does not confirm EV power draw or the household unit rate." }
 }

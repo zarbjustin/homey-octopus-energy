@@ -1,8 +1,8 @@
 {
   "type": "boolean",
   "title": {
-    "en": "Octopus smart-charging now",
-    "nl": "Octopus laadt nu slim op"
+    "en": "Octopus charging window active",
+    "nl": "Octopus-laadvenster actief"
   },
   "getable": true,
   "setable": false,

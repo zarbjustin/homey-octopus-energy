@@ -40,6 +40,22 @@ interface PollDiagnostics {
   saving?: ReturnType<typeof reconcileSessions>['counts'];
   freeElectricity?: ReturnType<typeof reconcileSessions>['counts'];
   triggerAttempts?: number;
+  history?: { at: string; summary: string }[];
+}
+
+function describe(result: ReturnType<typeof reconcileSessions>): string {
+  const { counts, emissions } = result;
+  const kinds = [...new Set(emissions.map((event) => event.kind))];
+  const reasons = [
+    counts.expired && 'expired',
+    counts.suppressed && 'invalid or quiet seed',
+    counts.overflow && 'ledger full',
+    counts.unjoined && 'not joined',
+    counts.seeded && 'already active on discovery',
+  ].filter(Boolean);
+  if (kinds.length) reasons.push(`attempted ${kinds.join(', ')}`);
+  if (!reasons.length) reasons.push(counts.returned ? 'already seen or not due' : 'none found');
+  return reasons.join(' · ');
 }
 
 /** Account-scoped, persisted at-most-once lifecycle attempts; no historical replay. */
@@ -61,19 +77,39 @@ export class SavingSessionsPoller extends AccountPoller {
   }
 
   private async pollAccount(creds: { apiKey: string; accountNumber: string }): Promise<void> {
+    // A previous account may have been waiting while this key was replaced.
+    const configured = () => this.accounts().some((c) => c.accountNumber === creds.accountNumber
+      && c.apiKey === creds.apiKey);
+    if (!configured()) return;
     const client = this.kraken(creds);
+    const app = this.app as typeof this.app & {
+      isCurrentKrakenClient(account: string, candidate: typeof client): boolean;
+    };
+    const current = () => app.isCurrentKrakenClient(creds.accountNumber, client) && configured();
     const attemptedAt = new Date().toISOString();
     let sessions;
     try {
       sessions = await client.getSavingSessions(creds.accountNumber);
     } catch (err) {
+      if (!current()) return;
       const previous = this.diagnosticFor(creds.accountNumber);
       const message = isBudgetError(err) ? undefined
         : redactSecrets(err, [creds.apiKey, creds.accountNumber]);
       if (message && previous?.lastError !== message) this.app.error('Saving Sessions poll failed:', message);
-      this.updateDiagnostics(creds.accountNumber, { ...previous, lastAttempt: attemptedAt, lastError: message });
+      this.updateDiagnostics(creds.accountNumber, { ...previous, lastAttempt: attemptedAt, lastError: message },
+        message ? 'Saving check failed' : 'Saving check deferred');
       return;
     }
+    if (!current()) return;
+    let sessionsFree;
+    let freeElectricityLastError: string | undefined;
+    try {
+      sessionsFree = await client.getFreeElectricitySessions(creds.accountNumber);
+    } catch (err) {
+      if (!current()) return;
+      freeElectricityLastError = redactSecrets(err, [creds.apiKey, creds.accountNumber]);
+    }
+    if (!current()) return;
     const stored = this.app.homey.settings.get('saving_sessions_state_v2');
     const validRoot = stored && typeof stored === 'object' && !Array.isArray(stored);
     const allState = (validRoot ? structuredClone(stored) : {}) as Record<string, PollerState>;
@@ -84,9 +120,7 @@ export class SavingSessionsPoller extends AccountPoller {
       || !Array.isArray(state.started) || !Array.isArray(state.ended)));
     const saving = reconcileSessions(sessions, state, Date.now(), corrupt);
     let free: ReturnType<typeof reconcileSessions> | undefined;
-    let freeElectricityLastError: string | undefined;
-    try {
-      const sessionsFree = await client.getFreeElectricitySessions(creds.accountNumber);
+    if (sessionsFree) {
       // Power Ups do not require Saving Session enrollment. The API already
       // filters regional eligibility; retain the existing ungated lifecycle.
       free = reconcileSessions(sessionsFree.map((s) => ({ ...s, joined: true })), state ? {
@@ -96,9 +130,8 @@ export class SavingSessionsPoller extends AccountPoller {
         ended: state.feEnded,
         startingSoon: state.feStartingSoon,
       } : undefined, Date.now(), corrupt);
-    } catch (err) {
-      freeElectricityLastError = redactSecrets(err, [creds.apiKey, creds.accountNumber]);
     }
+    const at = new Date().toISOString();
     allState[key] = {
       ...state,
       ...saving.ledger,
@@ -117,14 +150,14 @@ export class SavingSessionsPoller extends AccountPoller {
     for (const event of free?.emissions || []) this.emitSession('free_electricity', event);
     this.updateDiagnostics(creds.accountNumber, {
       lastAttempt: attemptedAt,
-      lastSuccess: new Date().toISOString(),
+      lastSuccess: at,
       sessionCount: sessions.length,
       freeElectricityCount: free?.counts.returned,
       freeElectricityLastError,
       saving: saving.counts,
       freeElectricity: free?.counts,
       triggerAttempts: saving.emissions.length + (free?.emissions.length || 0),
-    });
+    }, `Saving · ${describe(saving)}. Power Up · ${free ? describe(free) : 'check failed'}`);
   }
 
   private emitSession(prefix: 'saving_session' | 'free_electricity', event: SessionEmission): void {
@@ -159,10 +192,15 @@ export class SavingSessionsPoller extends AccountPoller {
     return all[opaqueKey(this.app.homey, accountNumber)] ?? all[accountNumber];
   }
 
-  private updateDiagnostics(accountNumber: string, value: PollDiagnostics): void {
+  private updateDiagnostics(accountNumber: string, value: PollDiagnostics, summary: string): void {
     const all = this.diagnostics();
     const key = opaqueKeyMigrating(this.app.homey, all as Record<string, unknown>, accountNumber);
-    all[key] = value;
+    const history = all[key]?.history;
+    const recent = Array.isArray(history) ? history.slice(0, 6) : [];
+    // Repeated quiet polls should not evict the last meaningful attempt.
+    if (!value.triggerAttempts && recent[0]?.summary === summary) recent.shift();
+    const at = new Date().toISOString();
+    all[key] = { ...value, history: [{ at, summary }, ...recent.slice(0, 5)] };
     this.app.homey.settings.set('saving_sessions_diagnostics_v1', all);
   }
 }

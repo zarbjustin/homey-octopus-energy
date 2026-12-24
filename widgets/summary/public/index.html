@@ -123,7 +123,8 @@
           + ' · ' + esc(disp.eligibility.reason) + '</div>';
       }
       if (disp.activeNow) {
-        html += '<div class="disp">' + esc('Smart charging now') + badge('Planned', 'b-planned') + '</div>';
+        html += '<div class="disp">' + esc('Octopus charging window active') + badge('Planned', 'b-planned') + '</div>'
+          + '<div class="muted">The schedule alone cannot confirm EV power draw.</div>';
       } else if (disp.next) {
         html += '<div class="disp">' + esc('Next planned: ' + shortTime(disp.next.start) + '–' + shortTime(disp.next.end))
           + (disp.freshness === 'stale' ? badge('Stale intent', 'b-stale') : badge('Planned', 'b-planned')) + '</div>';
@@ -245,16 +246,19 @@
       }
       el.innerHTML = '<div class="name">' + esc(d.name || 'Octopus') + '</div>'
         + freshnessHtml(d, 'Device refresh') + '<div class="grid">' + cells + '</div>'
+        + (d.tariff && d.tariff.length ? '<section class="health"><strong>' + esc(d.tariff[0])
+          + '</strong><div>' + d.tariff.slice(1).map(esc).join('<br>') + '</div></section>' : '')
         + breakdownHtml(d) + liveHtml(d) + dispatchHtml(d) + effectiveHtml(d)
         + planHtml(d, planOpen) + healthHtml(d, healthOpen);
       if (focusId === 'plan-periods-toggle' || focusId === 'data-health-toggle') document.getElementById(focusId)?.focus();
     }
     function onHomeyReady(Homey) {
       document.getElementById('content').addEventListener('toggle', function () { Homey.setHeight(document.body.scrollHeight); }, true);
-      let deviceId = '';
-      try { const s = Homey.getSettings(); if (s && s.device) deviceId = (typeof s.device === 'object') ? (s.device.id || '') : s.device; } catch (e) {}
       async function load() {
+        let deviceId = '';
+        try { const s = Homey.getSettings(); if (s && s.device) deviceId = (typeof s.device === 'object') ? (s.device.id || '') : s.device; } catch (e) {}
         try {
+          if (Homey.getDeviceIds) deviceId = Homey.getDeviceIds()[0] || deviceId;
           const data = await Homey.api('GET', '/?id=' + encodeURIComponent(deviceId));
           render(data); Homey.setHeight(document.body.scrollHeight);
         } catch (err) { render({ error: (err && err.message) || 'Error' }); }

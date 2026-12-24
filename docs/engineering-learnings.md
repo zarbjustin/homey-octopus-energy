@@ -4,6 +4,24 @@
 
 This document captures durable constraints, root causes, and workflow gotchas that future maintainers and AI agents should reuse.
 
+## Dashboard selection and complete price coverage
+
+- Homey exposes app-scoped widget choices through `devices` and
+  `Homey.getDeviceIds()`. Retain legacy settings as a fallback. Re-read
+  choices on each render cycle and reject ambiguity. Test against the real
+  dashboard before closing a picker report.
+- A current reading and a complete day are separate checks. Rank unrounded
+  prices against the Homey-local midnight boundaries, using elapsed time to
+  distinguish both occurrences of a repeated hour. A chart can show partial
+  periods while a Flow must decline an incomplete comparison.
+- Reconcile sessions only after both awaited calls pass the client check.
+  Even preparing an opaque storage key can create a salt. Preserve the
+  ledger-before-trigger ordering and keep recorded attempts separate from
+  confirmed delivery.
+- Compare a constant load by integrating all overlapping rate durations.
+  Check the full search horizon for gaps and overlaps before choosing a winner.
+  Pin an active comparison’s absolute deadline across automatic widget reads.
+
 ## Provider reads and key changes
 
 Count decoded stream bytes before JSON parsing. REST allows 4 MiB per response,

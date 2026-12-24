@@ -3,6 +3,8 @@
 import Homey from 'homey';
 import { OctopusClient, FuelType, OctopusApiError } from './OctopusClient';
 import { BackgroundRecovery } from './BackgroundRecovery';
+import { compareLoad, compareSurplus } from './planning/loadAdvice';
+import { tariffStatus } from './pricing/tariffStatus';
 import { buildPriceWidgetDay } from './pricing/widgetDay';
 import { ResponseLimitError } from './http';
 import {
@@ -726,6 +728,95 @@ export class OctopusMeterDevice extends Homey.Device {
     };
   }
 
+  /** Called only after the scheduled price result and meter health have been recorded. */
+  protected afterPriceRefresh(_success: boolean): void {
+    // Electricity observes the daily ranking here.
+  }
+
+  private requireAdvisoryPrices(): void {
+    const freshness = this.getDataFreshness();
+    if (freshness.problem || freshness.sources.prices?.state !== 'current' || this.rateSource !== 'rest'
+      || this.isTwoRegisterTariff()) throw new Error('Fresh published single-register prices required.');
+  }
+
+  getLoadAdvice(duration: number, energy: number, by: string) {
+    this.requireAdvisoryPrices();
+    const carbon = this.getDataFreshness().sources.carbon?.state === 'current'
+      ? this.carbonForecastForWeighting() : [];
+    return compareLoad({
+      now: Date.now(),
+      zone: this.homey.clock.getTimezone(),
+      duration,
+      energy,
+      by,
+      rates: this.rates,
+      incVat: this.vatInc(),
+      carbon,
+    });
+  }
+
+  getSurplusAdvice(load: ReturnType<typeof compareLoad>, meter: OctopusMeterDevice, efficiency?: number) {
+    const input = this.store();
+    const output = meter.store();
+    if (input.fuel !== 'electricity' || output.fuel !== 'electricity' || input.isExport || !output.isExport
+      || !input.accountNumber || input.accountNumber !== output.accountNumber || !input.serial
+      || input.serial !== output.serial || !input.mpxn || !output.mpxn || input.mpxn === output.mpxn) {
+      throw new Error('Choose the export register of the same physical meter and account.');
+    }
+    this.requireAdvisoryPrices();
+    meter.requireAdvisoryPrices();
+    if (this.vatInc() !== meter.vatInc()) throw new Error('Use the same VAT setting on both meters.');
+    return compareSurplus(load, meter.rates, efficiency);
+  }
+
+  getTariffStatus(): string[] {
+    const { sources } = this.getDataFreshness();
+    const {
+      productCode, tariffCode, fuel, isExport,
+    } = this.store();
+    let tariff = tariffCode;
+    if (tariff && fuel === 'electricity' && !isExport) {
+      if (this.isIntelligentGoTariff()) tariff = `Intelligent Octopus Go · household · ${tariff}`;
+      else if (/^GO(?:-|$)/i.test(productCode ?? '')) tariff = `Octopus Go · ${tariff}`;
+      else if (/^AGILE(?:-|$)/i.test(productCode ?? '')) tariff = `Agile Octopus · ${tariff}`;
+    }
+    return tariffStatus({
+      now: Date.now(),
+      rates: this.rates,
+      incVat: this.vatInc(),
+      zone: this.homey.clock.getTimezone(),
+      tariff,
+      checked: this.lastTariffCheck,
+      source: this.rateSource,
+      state: sources.prices?.state ?? 'unknown',
+      dualRegister: this.isTwoRegisterTariff(),
+      recovery: this.backgroundRecovery().state('prices'),
+      agreementRecovery: this.backgroundRecovery().state('tariff'),
+    });
+  }
+
+  private observedSources?: Map<string, FreshnessState>;
+
+  private async notifySourceChanges(): Promise<void> {
+    if (!this.notifyEnabled('notify_source_health')) {
+      this.observedSources = undefined;
+      return;
+    }
+    const { sources } = this.getDataFreshness();
+    this.observedSources ??= new Map<string, FreshnessState>();
+    const messages: string[] = [];
+    for (const [key, label] of Object.entries({
+      prices: 'Prices', meter_data: 'Usage', balance: 'Balance', carbon: 'Carbon',
+    })) {
+      const state = sources[key]?.state;
+      if (!state || state === 'unknown') continue;
+      const previous = this.observedSources.get(key);
+      this.observedSources.set(key, state);
+      if (previous && previous !== state) messages.push(label + (state === 'current' ? ' recovered' : ' stale'));
+    }
+    if (messages.length) await this.notify(`${this.getName()} · ${messages.join(', ')}`);
+  }
+
   /** Price periods and chart coordinates for the existing Agile widget API. */
   getAgileDayData(cheapestCount = 6) {
     const now = new Date();
@@ -737,18 +828,31 @@ export class OctopusMeterDevice extends Homey.Device {
     });
     const today = build(0);
     const tomorrow = build(1);
+    const freshness = this.getDataFreshness();
+    const fresh = !freshness.problem && freshness.sources.prices?.state === 'current';
+    const published = fresh && this.rateSource === 'rest';
+    for (const day of [today, tomorrow]) {
+      if (!fresh || (!published && !day.hasLongPeriods)) {
+        for (const slot of day.slots) {
+          slot.cheapest = false;
+          slot.rank = null;
+        }
+      }
+    }
     const current = rateAt(this.rates, now);
 
     return {
       unit: 'p/kWh',
       vat: incVat,
-      currentPrice: this.currentPrice,
+      currentPrice: current && Number.isFinite(valueOf(current, incVat)) ? valueOf(current, incVat) : null,
       currentLevel: current ? priceLevel(Number(valueOf(current, incVat).toFixed(2)), thresholds) : null,
       currentStart: current?.valid_from ?? null,
       today: today.slots,
       tomorrow: tomorrow.slots,
       todayTicks: today.ticks,
       tomorrowTicks: tomorrow.ticks,
+      todayRanked: published && today.ranked,
+      tomorrowRanked: published && tomorrow.ranked,
       todayHasLongPeriods: today.hasLongPeriods,
       tomorrowHasLongPeriods: tomorrow.hasLongPeriods,
       tomorrowAvailable: tomorrow.available,
@@ -809,6 +913,7 @@ export class OctopusMeterDevice extends Homey.Device {
     this.recovery = new BackgroundRecovery();
     await this.setStoreValue('backgroundRecoveryV1', {});
     this.lastTariffCheck = 0;
+    this.observedSources = undefined;
     this.lastForcedRecoveryAt = 0;
     this.lastStandingRefresh = 0;
     this.lastMonthlyRefresh = 0;
@@ -982,6 +1087,9 @@ export class OctopusMeterDevice extends Homey.Device {
     try {
       await this.setHealth(ok, priceOk, firstErr);
       if (!this.isStaleRefresh(generation)) {
+        this.afterPriceRefresh(priceOk);
+        await this.notifySourceChanges().catch(() => this.error('Source status notification failed.'));
+        if (this.isStaleRefresh(generation)) return;
         await this.updateChargingPlanFromCache().catch(() => this.error('Charging plan cache reconciliation failed.'));
       }
     } finally {
@@ -1578,6 +1686,7 @@ export class OctopusMeterDevice extends Homey.Device {
     try {
       const tariff = await this.activeIogTariff();
       this.assertCurrentClient(client);
+      this.lastTariffCheck = Date.now();
       if (!tariff) return null;
       // Adopt the live code first (fixes a stale stored code for ALL typenames),
       // then only synthesise a schedule when the agreement carries an

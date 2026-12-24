@@ -11,6 +11,21 @@ function read(operation) {
 }
 
 module.exports = {
+  async getTariffStatus({ homey }) {
+    const rows = [];
+    for (const kind of ['electricity', 'gas', 'export']) {
+      const devices = read(() => homey.drivers.getDriver(kind).getDevices());
+      if (!Array.isArray(devices)) continue;
+      for (const device of devices.slice(0, 100)) {
+        rows.push({
+          name: read(() => device.getName()) || kind,
+          lines: read(() => device.getTariffStatus()) || ['Status unavailable'],
+        });
+      }
+    }
+    return rows;
+  },
+
   async getSupportSnapshot({ homey }) {
     const meters = [];
     const driverReads = {};
