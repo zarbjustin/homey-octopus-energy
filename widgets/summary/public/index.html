@@ -238,7 +238,7 @@
         + esc(first[0].date) + ' to ' + esc(first[first.length - 1].date) + '</summary><div>Region ' + esc(report.region)
         + ' · Direct Debit · VAT ' + (report.incVat ? 'included' : 'excluded') + ' · UK dates</div>'
         + '<div>' + (report.best ? 'Lowest complete estimate · ' + esc(report.best) + ' · saving £' + report.saving.toFixed(2)
-          : 'No complete comparison') + '</div><small>Historical estimates only. Check eligibility with Octopus. Read ' + esc(report.observed) + '</small>';
+          : 'No complete comparison') + '</div><small>Historical estimates only. Check eligibility with Octopus. Read ' + esc(new Date(report.observed).toLocaleString('en-GB', {timeZone:'Europe/London', dateStyle:'medium', timeStyle:'short'})) + '</small>';
       for (const r of report.results) {
         const id = 'offer-' + r.name;
         html += '<details id="' + esc(id) + '"' + (document.getElementById(id)?.open ? ' open' : '') + '><summary>'

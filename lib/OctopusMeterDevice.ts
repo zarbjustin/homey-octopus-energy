@@ -164,23 +164,23 @@ export class OctopusMeterDevice extends Homey.Device {
   protected currentBalance: number | null = null;
 
   private lastBillingRefresh = 0;
-  private energyDay?: { tariff: string; exportTariff?: string; value: ReturnType<typeof latestEnergyDay> };
+  private energyDay?: { tariff: string; exportTariff?: string; exportPoint?: string; value: ReturnType<typeof latestEnergyDay> };
 
-  private pairedExportTariff(): string | undefined {
+  private pairedExport(): MeterStore | undefined {
     const s = this.store();
     const matches = (this.homey.drivers?.getDriver('export')?.getDevices() || [])
       .map((m) => (m as OctopusMeterDevice).store())
       .filter((m) => m.isExport && m.accountNumber === s.accountNumber && m.serial && m.serial === s.serial
         && m.mpxn && m.mpxn !== s.mpxn);
-    return matches.length === 1 ? matches[0].tariffCode || undefined : undefined;
+    return matches.length === 1 ? matches[0] : undefined;
   }
 
   getEnergyDay() {
     const cached = this.energyDay;
     const day = cached?.value;
     if (!cached || !day || cached.tariff !== this.store().tariffCode || day.incVat !== this.vatInc()) return null;
-    const paired = this.pairedExportTariff();
-    const valid = paired && paired === cached.exportTariff;
+    const paired = this.pairedExport();
+    const valid = paired && paired.mpxn === cached.exportPoint && paired.tariffCode === cached.exportTariff;
     return {
       ...day,
       paired: !!paired,
@@ -306,11 +306,15 @@ export class OctopusMeterDevice extends Homey.Device {
     return this.settings().vat !== 'exc';
   }
 
-  protected buildClients(): void {
+  private clearTariffReports() {
     this.energyDay = undefined;
     this.replay = undefined;
-    this.nextReplay = 0;
     this.lastBillingRefresh = 0;
+  }
+
+  protected buildClients(): void {
+    this.clearTariffReports();
+    this.nextReplay = 0;
     const { apiKey, accountNumber } = this.store();
     if (this.client) this.refreshGeneration += 1; // Fence a refresh still using the previous credentials.
     this.client = new OctopusClient({ apiKey, accountNumber });
@@ -1306,8 +1310,7 @@ export class OctopusMeterDevice extends Homey.Device {
       this.assertCurrentClient(client);
       await this.setStoreValue('productCode', match.productCode);
       this.assertCurrentClient(client);
-      this.energyDay = undefined;
-      this.lastBillingRefresh = 0;
+      this.clearTariffReports();
       // The previous tariff's cached prices cannot describe the new agreement.
       this.rates = [];
       this.nightRates = [];
@@ -1387,6 +1390,7 @@ export class OctopusMeterDevice extends Homey.Device {
     this.assertCurrentClient(client);
     try {
       await this.refreshPrices();
+      this.clearTariffReports();
       this.log('Price-gap recovery: switched to a product-derived tariff variant and recovered the current price.');
       return true;
     } catch (retryErr) {
@@ -1895,6 +1899,7 @@ export class OctopusMeterDevice extends Homey.Device {
       this.assertCurrentClient(client);
       this.lastStandingRefresh = 0;
       this.lastMonthlyRefresh = 0;
+      this.clearTariffReports();
       await this.ensureRegisterCapabilities().catch((err) => this.error(err));
       this.assertCurrentClient(client);
       const app = this.homey.app as Homey.App & { invalidateIogTariff?(a: string): void };
@@ -3183,6 +3188,7 @@ export class OctopusMeterDevice extends Homey.Device {
     this.energyDay = {
       tariff: s.tariffCode,
       exportTariff: exportInput?.tariff,
+      exportPoint: exportInput?.point,
       value: latestEnergyDay(now, period.start, {
         records,
         rates: dayRates,
@@ -3204,7 +3210,7 @@ export class OctopusMeterDevice extends Homey.Device {
    */
   private async exportBillingInput(
     window: { period_from: string; period_to: string },
-  ): Promise<{ records: ConsumptionRecord[]; rates: Rate[]; tariff: string } | undefined> {
+  ): Promise<{ records: ConsumptionRecord[]; rates: Rate[]; tariff: string; point: string } | undefined> {
     const s = this.store();
     const { client } = this;
     const meters = await client.discoverMeters(s.accountNumber);
@@ -3218,7 +3224,9 @@ export class OctopusMeterDevice extends Homey.Device {
       this.client.standardUnitRates('electricity', exp.productCode, exp.tariffCode, window),
     ]);
     this.assertCurrentClient(client);
-    return { records, rates, tariff: exp.tariffCode };
+    return {
+      records, rates, tariff: exp.tariffCode, point: exp.mpxn,
+    };
   }
 
   /** Persist a masked, identifier-safe billing summary for the settings page. */

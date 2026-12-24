@@ -175,8 +175,8 @@
       function hh(iso) { return new Date(iso).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }); }
       const base = Date.parse(prices[0].start);
       const until = base + prices.length * 1800000;
-      el.innerHTML = '<div class="name">' + esc(d.name || 'Electricity') + ' — next ' + (prices.length / 2) + 'h</div>'
-        + freshnessHtml(d, 'Device refresh')
+      el.innerHTML = '<div class="name">' + esc(d.name || 'Electricity') + ' — ' + (prices.length / 2) + 'h from current slot</div>'
+        + freshnessHtml(d, 'Prices', 'prices')
         + '<div class="bars"><div class="zero-line" style="top:' + zeroTop + '%"></div>' + bars + '</div>'
         + '<div class="axis"><span>' + hh(prices[0].start) + '</span><span>' + hh(until) + '</span></div>'
         + (vals.length < prices.length ? '<small>Hatching marks missing prices.</small>' : '')
