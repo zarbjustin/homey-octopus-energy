@@ -6,12 +6,14 @@ Last updated: 24 December 2026
 
 Current next actions supersede historical candidate/deploy/reply notes below:
 
-Review the local Sprints 6–11 candidate based on Sprint 5 (PR #76). The
-[December community review](reviews/community-sprints-2026-12.md) gives
-the proposed sequence and measurable acceptance conditions. These numbers
+Review the local Sprints 12–16 candidate based on PR #77 (`b66f4bc`).
+The [December community review](reviews/community-sprints-2026-12.md)
+records offline evidence, pricing assumptions and remaining acceptance checks.
+Next steps are PR review and CI after approval. Installation, publication
+and notification-only field checks each need separate authorisation. These numbers
 belong to the post-review cycle, separate from the historical S73–80 series.
 
-| Sprint | Proposed outcome |
+| Sprint | Implemented locally |
 | --- | --- |
 | 12 | Complete price coverage through a Flow deadline and alert on gaps |
 | 13 | UK net cost dashboard and native Energy integration feasibility |

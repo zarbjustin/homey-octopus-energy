@@ -175,3 +175,53 @@ test('credential rotation clears failed presentation state without resetting the
   assert.equal(device.getCachedSettledDailyUsage(), null);
   assert.equal(device.getCachedEffectiveRateView(), null);
 });
+
+test('timeline aligns long Go rates and holes to real elapsed half-hours without fetching', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-07-16T22:39Z') });
+  const { device } = deviceFixture();
+  device.rates = [
+    { valid_from: '2026-07-16T22:30Z', valid_to: '2026-07-17T03:30Z', value_inc_vat: 8 },
+    { valid_from: '2026-07-17T04:00Z', valid_to: null, value_inc_vat: 24 },
+  ];
+  const { prices } = device.getTimeline();
+  assert.equal(prices.length, 24);
+  assert.equal(prices[9].price, 8);
+  assert.equal(prices[10].price, null);
+  assert.equal(prices[11].price, 24);
+});
+
+test('Summary credits only the paired export point on the same meter and never returns its identifiers', async (t) => {
+  const now = Date.parse('2026-11-14T13:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const { device } = deviceFixture();
+  const output = {
+    ...device.store(), mpxn: 'private-export', isExport: true, tariffCode: 'E-1R-OUT-A', productCode: 'OUT',
+  };
+  const paired = { ...output };
+  const drivers = { getDriver: (name) => ({ getDevices: () => (name === 'export' ? [{ store: () => paired }] : []) }) };
+  device.homey.drivers = drivers;
+  const price = (p) => [{
+    valid_from: '2026-01-01T00:00Z', valid_to: null, value_inc_vat: p, value_exc_vat: p,
+  }];
+  device.client = {
+    discoverMeters: async () => [{ ...output, serial: 'somewhere-else', mpxn: 'other-site' }, output],
+    standardUnitRates: async (fuel, product) => price(product === 'OUT' ? 5 : 20),
+    standingCharges: async () => price(50),
+    consumption: async (fuel, point) => Array.from({ length: 48 }, (_, i) => {
+      const at = Date.parse('2026-11-13T00:00Z') + i * 1800000;
+      assert.notEqual(point, 'other-site');
+      return { interval_start: new Date(at).toISOString(), interval_end: new Date(at + 1800000).toISOString(), consumption: 0.5 };
+    }),
+  };
+  await device.refreshBillingSummary();
+  const day = device.getEnergyDay();
+  assert.equal(day.net, 410);
+  assert.equal(day.credit, 120);
+  assert.doesNotMatch(JSON.stringify(day), /private|serial|account/);
+  paired.mpxn = 'another-point';
+  assert.equal(device.getEnergyDay().net, null);
+  paired.accountNumber = 'other-account';
+  assert.equal(device.getEnergyDay().paired, false);
+  device.clearTariffReports();
+  assert.equal(device.getEnergyDay(), null);
+});

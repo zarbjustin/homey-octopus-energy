@@ -71,7 +71,41 @@ difference between a price cap and the cheapest remaining slot.
   Source alerts are optional and default to off. Settings also shows recent
   Saving Session and Power Up trigger attempts.
 
-See the [worked example, limits and next sprints](docs/reviews/community-sprints-2026-12.md).
+### Protecting a Flow when prices are missing
+
+Add **Prices cover the whole period until** before a price-dependent action.
+Use a finish time such as `07:00` in Homey time, or a fixed UTC instant such as
+`2027-01-02T07:00:00.000Z`. A confirmed gap makes the condition false.
+Unknown, stale or conflicting data stops either direction. **Check price
+coverage** returns the state, reason, first gap, deadline and last successful
+read. These checks require fresh published single-register import prices.
+
+**Price coverage was lost** and **Price coverage was restored** observe the
+next six hours by default. In App Settings choose 1–24 hours and optionally
+enable Timeline notifications. The first observation and changes of horizon
+set a baseline silently. Existing Flows need the new condition to use this guard.
+
+### Exploring costs and flexibility
+
+- **Summary** shows the latest complete UK day in the current billing window
+  at the current tariff. Export credit and net require a matching paired
+  register and complete export data for that same day.
+- **Timeline** aligns account events and planned charging with 24 half-hour
+  price slots. Hatched slots have no usable price. Check source age before
+  relying on plans. Completed dispatches describe control windows only.
+- **Replay settled UK tariff costs** reads historical prices and import
+  usage on request. Try seven days ending two days ago to allow for
+  settlement lag. Inspect each day in **Summary → Tariff replay**. Missing
+  usage, prices or standing charges exclude a result from ranking.
+- **Energy Optimiser → Run now or wait? → Flexible load, solar and storage**
+  compares full half-hours. Only opt in to pauses for a load that can resume.
+  Compare once to see the required forecast length. Enter comma-separated
+  kWh per half-hour for generation and other demand. The separate battery
+  estimate uses stored kWh above reserve multiplied by discharge efficiency.
+  These inputs stay in the widget. Estimates exclude export opportunity cost,
+  battery purchase cost, power limits and battery wear.
+
+See the [worked example, limits and sprint notes](docs/reviews/community-sprints-2026-12.md).
 
 ## Development
 

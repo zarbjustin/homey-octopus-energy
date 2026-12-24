@@ -4,6 +4,24 @@
 
 This document captures durable constraints, root causes, and workflow gotchas that future maintainers and AI agents should reuse.
 
+## Deadline guards, UK settlement days and planning
+
+- A coverage check needs three outcomes. Throw on an unknown result in
+  the condition listener so inversion cannot accidentally authorise a load.
+  A successful complete observation is required to restore coverage.
+- UK settlement dates can contain 46, 48 or 50 intervals. Match both
+  endpoints, count each exactly once, price the chosen register and require
+  standing coverage even if every unit price is present. Keep missing data
+  distinct from zero consumption or a negative price.
+- Scope export credit to the paired register and account. A tariff code
+  alone cannot identify the export point. Clear reports on tariff or
+  credential changes and check ownership around every replay read.
+- A durable event ledger may retain withdrawn records for deduplication.
+  Render current offers from the observed feed with separate source ages.
+- A rolling comparison must keep the original deadline. Discard shifted
+  solar or battery assumptions when their first slot passes. Grid schedules
+  must use equal energy and identical full intervals.
+
 ## Dashboard selection and complete price coverage
 
 - Homey exposes app-scoped widget choices through `devices` and

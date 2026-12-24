@@ -47,6 +47,13 @@
   <h2>Notifications</h2>
   <p>Choose which events should post a Homey timeline notification.</p>
   <div class="field">
+    <label><input type="checkbox" id="notify_price_coverage" /> Notify when electricity price coverage is lost or restored</label>
+    <label>Hours ahead for coverage alerts and triggers
+      <input type="number" min="1" max="24" step="1" value="6" id="coverage_hours" />
+    </label>
+    <small>Checks run on normal meter refreshes. The first observation sets a baseline.</small>
+  </div>
+  <div class="field">
     <label><input type="checkbox" id="notify_source_health" /> Alert when prices, usage, balance or carbon become stale or recover</label>
   </div>
   <div class="field">
@@ -180,7 +187,14 @@
             : rows.map((row) => [row.name, ...row.lines].join('\n')).join('\n\n');
         });
       });
-      const checks = ['notify_source_health', 'notify_plunge', 'notify_saving_sessions', 'notify_free_electricity', 'notify_dispatch', 'notify_low_balance', 'effective_rate_estimate', 'enable_boost_control'];
+      const hours = document.getElementById('coverage_hours');
+      Homey.get('coverage_hours', (err, value) => {
+        if (!err && Number.isInteger(value) && value >= 1 && value <= 24) hours.value = value;
+      });
+      hours.addEventListener('change', () => {
+        if (hours.reportValidity()) Homey.set('coverage_hours', Number(hours.value), () => {});
+      });
+      const checks = ['notify_price_coverage', 'notify_source_health', 'notify_plunge', 'notify_saving_sessions', 'notify_free_electricity', 'notify_dispatch', 'notify_low_balance', 'effective_rate_estimate', 'enable_boost_control'];
       const defaults = { notify_plunge: true, notify_saving_sessions: true, notify_free_electricity: true };
 
       checks.forEach((key) => {

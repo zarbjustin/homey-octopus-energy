@@ -35,7 +35,7 @@ export interface LoadRequest {
   rates: Rate[]; incVat: boolean; carbon?: CarbonForecastPoint[];
 }
 
-function finishTime(by: string, zone: string, now: number): number {
+export function finishTime(by: string, zone: string, now: number): number {
   // A concrete UTC finish stays fixed when the dashboard refreshes.
   if (typeof by === 'string' && by.endsWith('Z')) {
     const instant = Date.parse(by);
@@ -76,6 +76,12 @@ export function compareLoad(request: LoadRequest) {
       grams: intensity === null ? null : round(intensity * energy),
     };
   };
+  const slots: Array<{ start: string; price: number }> = [];
+  for (let at = Math.ceil(now / SLOT) * SLOT; at + SLOT <= deadline; at += SLOT) {
+    const price = average(rows, at, at + SLOT);
+    if (price === null) throw new Error('Missing future half-hour.');
+    slots.push({ start: iso(at), price });
+  }
   const immediate = window(now);
   let later: ReturnType<typeof window> | null = null;
   let after: ReturnType<typeof window> | null = null;
@@ -88,6 +94,8 @@ export function compareLoad(request: LoadRequest) {
   const carbonDifference = immediate.grams !== null && best.grams !== null ? round(immediate.grams - best.grams) : null;
   return {
     immediate,
+    slots,
+    count: duration * 2,
     later,
     after,
     best,

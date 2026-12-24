@@ -3,7 +3,8 @@
 import Homey from 'homey';
 import { OctopusClient, FuelType, OctopusApiError } from './OctopusClient';
 import { BackgroundRecovery } from './BackgroundRecovery';
-import { compareLoad, compareSurplus } from './planning/loadAdvice';
+import { inspectCoverage, Coverage } from './pricing/coverage';
+import { compareLoad, compareSurplus, finishTime } from './planning/loadAdvice';
 import { tariffStatus } from './pricing/tariffStatus';
 import { buildPriceWidgetDay } from './pricing/widgetDay';
 import { ResponseLimitError } from './http';
@@ -43,6 +44,8 @@ import {
   tzOffsetMs as tzOffset,
   nextLocalDeadline,
 } from './timezone';
+import { replayTariffs } from './reporting/tariffReplay';
+import { latestEnergyDay } from './reporting/dailyReplay';
 import { redactSecrets, maskAccount as maskAccountId } from './redact';
 import { DeviceScheduler } from './DeviceScheduler';
 import { refreshHealthDecision, RefreshHealthDecision } from './health';
@@ -161,6 +164,31 @@ export class OctopusMeterDevice extends Homey.Device {
   protected currentBalance: number | null = null;
 
   private lastBillingRefresh = 0;
+  private energyDay?: { tariff: string; exportTariff?: string; exportPoint?: string; value: ReturnType<typeof latestEnergyDay> };
+
+  private pairedExport(): MeterStore | undefined {
+    const s = this.store();
+    const matches = (this.homey.drivers?.getDriver('export')?.getDevices() || [])
+      .map((m) => (m as OctopusMeterDevice).store())
+      .filter((m) => m.isExport && m.accountNumber === s.accountNumber && m.serial && m.serial === s.serial
+        && m.mpxn && m.mpxn !== s.mpxn);
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  getEnergyDay() {
+    const cached = this.energyDay;
+    const day = cached?.value;
+    if (!cached || !day || cached.tariff !== this.store().tariffCode || day.incVat !== this.vatInc()) return null;
+    const paired = this.pairedExport();
+    const valid = paired && paired.mpxn === cached.exportPoint && paired.tariffCode === cached.exportTariff;
+    return {
+      ...day,
+      paired: !!paired,
+      credit: valid ? day.credit : null,
+      net: valid ? day.net : null,
+      stale: Date.now() - day.observed > 3 * 3600000,
+    };
+  }
 
   private previousUsage: number | null = null;
 
@@ -278,7 +306,15 @@ export class OctopusMeterDevice extends Homey.Device {
     return this.settings().vat !== 'exc';
   }
 
+  private clearTariffReports() {
+    this.energyDay = undefined;
+    this.replay = undefined;
+    this.lastBillingRefresh = 0;
+  }
+
   protected buildClients(): void {
+    this.clearTariffReports();
+    this.nextReplay = 0;
     const { apiKey, accountNumber } = this.store();
     if (this.client) this.refreshGeneration += 1; // Fence a refresh still using the previous credentials.
     this.client = new OctopusClient({ apiKey, accountNumber });
@@ -293,6 +329,24 @@ export class OctopusMeterDevice extends Homey.Device {
   /** Cached forward-looking unit rates (sorted ascending elsewhere). */
   getRates(): Rate[] {
     return this.rates;
+  }
+
+  /** Preserve real elapsed positions, including missing slots and long Go prices. */
+  getTimeline() {
+    const step = 1800000;
+    const start = Math.floor(Date.now() / step) * step;
+    const two = this.isTwoRegisterTariff();
+    const inc = this.vatInc();
+    const prices = Array.from({ length: 24 }, (_, i) => {
+      const t = start + i * step;
+      const iso = new Date(t).toISOString();
+      const rates = two && this.isNightTime(iso) ? this.nightRates : this.rates;
+      const complete = inspectCoverage(rates, t, t + step, inc).state === 'complete';
+      const rate = complete && rateAt(rates, new Date(t));
+      return { start: iso, price: rate ? Number(valueOf(rate, inc).toFixed(2)) : null };
+    });
+    const app = this.homey.app as Homey.App & { getSessionCalendar?(account: string): unknown };
+    return { prices, sessions: app.getSessionCalendar?.(this.store().accountNumber), dispatch: this.getDispatchView() };
   }
 
   /** Upcoming half-hourly prices (VAT per setting) for the next `hours`. */
@@ -769,6 +823,36 @@ export class OctopusMeterDevice extends Homey.Device {
     return compareSurplus(load, meter.rates, efficiency);
   }
 
+  protected coverageHours(): number {
+    const hours = Number(this.homey.settings?.get('coverage_hours'));
+    return Number.isInteger(hours) && hours >= 1 && hours <= 24 ? hours : 6;
+  }
+
+  getPriceCoverage(by?: string) {
+    const now = Date.now();
+    const end = by === undefined ? now + this.coverageHours() * 3600000
+      : finishTime(by, this.homey.clock.getTimezone(), now);
+    if (end <= now || end - now > 25 * 3600000) throw new Error('Choose a future finish within 25 hours.');
+    const fresh = this.getDataFreshness();
+    const { prices } = fresh.sources;
+    const recovery = this.backgroundRecovery().state('prices');
+    let result: Coverage = inspectCoverage(this.rates, now, end, this.vatInc());
+    let reason = '';
+    if (recovery) {
+      reason = recovery.authBlocked ? 'Check API credentials'
+        : `Price request failed (${recovery.status ?? 'network'}), retry after ${new Date(recovery.retryAt).toISOString()}`;
+    } else if (this.isTwoRegisterTariff() || this.rateSource !== 'rest') reason = 'Published single-register rates required';
+    else if (fresh.problem || prices?.state !== 'current' || (prices.ageMs ?? 0) < 0) reason = 'Price source stale or unavailable';
+    if (reason) result = { ...result, state: 'unknown', reason };
+    return {
+      state: result.state,
+      reason: result.reason,
+      gap: result.gapAt === null ? '' : new Date(result.gapAt).toISOString(),
+      through: new Date(end).toISOString(),
+      last_success: prices?.updatedAt || '',
+    };
+  }
+
   getTariffStatus(): string[] {
     const { sources } = this.getDataFreshness();
     const {
@@ -780,7 +864,7 @@ export class OctopusMeterDevice extends Homey.Device {
       else if (/^GO(?:-|$)/i.test(productCode ?? '')) tariff = `Octopus Go · ${tariff}`;
       else if (/^AGILE(?:-|$)/i.test(productCode ?? '')) tariff = `Agile Octopus · ${tariff}`;
     }
-    return tariffStatus({
+    const lines = tariffStatus({
       now: Date.now(),
       rates: this.rates,
       incVat: this.vatInc(),
@@ -793,6 +877,13 @@ export class OctopusMeterDevice extends Homey.Device {
       recovery: this.backgroundRecovery().state('prices'),
       agreementRecovery: this.backgroundRecovery().state('tariff'),
     });
+    if (fuel === 'electricity' && !isExport) {
+      const c = this.getPriceCoverage();
+      lines.push(`Next ${this.coverageHours()} h · ${c.reason}`);
+      if (c.gap) lines.push(`First gap · ${c.gap}`);
+      if (c.last_success) lines.push(`Last price update · ${c.last_success}`);
+    }
+    return lines;
   }
 
   private observedSources?: Map<string, FreshnessState>;
@@ -1219,6 +1310,7 @@ export class OctopusMeterDevice extends Homey.Device {
       this.assertCurrentClient(client);
       await this.setStoreValue('productCode', match.productCode);
       this.assertCurrentClient(client);
+      this.clearTariffReports();
       // The previous tariff's cached prices cannot describe the new agreement.
       this.rates = [];
       this.nightRates = [];
@@ -1298,6 +1390,7 @@ export class OctopusMeterDevice extends Homey.Device {
     this.assertCurrentClient(client);
     try {
       await this.refreshPrices();
+      this.clearTariffReports();
       this.log('Price-gap recovery: switched to a product-derived tariff variant and recovered the current price.');
       return true;
     } catch (retryErr) {
@@ -1462,6 +1555,7 @@ export class OctopusMeterDevice extends Homey.Device {
     });
 
     if (!todays.length) {
+      this.energyDay = undefined;
       // No settled data for today yet — honest "unknown", never a false 0.
       if (hasUsage) await this.setCapabilityValue('octopus_usage_today_so_far', null).catch(this.error);
       if (hasCost) await this.setCapabilityValue('octopus_cost_today_so_far', null).catch(this.error);
@@ -1553,8 +1647,7 @@ export class OctopusMeterDevice extends Homey.Device {
   }
 
   /** Whether the local time of an ISO instant falls in the Economy 7 night window. */
-  protected isNightTime(iso: string): boolean {
-    const tz = this.homey.clock.getTimezone();
+  protected isNightTime(iso: string, tz = this.homey.clock.getTimezone()): boolean {
     const parts: Record<string, string> = {};
     for (const p of new Intl.DateTimeFormat('en-GB', {
       timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -1806,6 +1899,7 @@ export class OctopusMeterDevice extends Homey.Device {
       this.assertCurrentClient(client);
       this.lastStandingRefresh = 0;
       this.lastMonthlyRefresh = 0;
+      this.clearTariffReports();
       await this.ensureRegisterCapabilities().catch((err) => this.error(err));
       this.assertCurrentClient(client);
       const app = this.homey.app as Homey.App & { invalidateIogTariff?(a: string): void };
@@ -2694,6 +2788,55 @@ export class OctopusMeterDevice extends Homey.Device {
 
   // --- Reporting -----------------------------------------------------------
 
+  private replay?: { tariff: string; report: Awaited<ReturnType<typeof replayTariffs>> };
+  private nextReplay = 0;
+  private replayBusy = false;
+
+  getTariffReplay() {
+    const saved = this.replay;
+    return saved && saved.tariff === this.store().tariffCode && saved.report.incVat === this.vatInc() ? saved.report : null;
+  }
+
+  async runTariffReplay(days: number, ending: number) {
+    const s = this.store();
+    const { client } = this;
+    const incVat = this.vatInc();
+    if (s.fuel !== 'electricity' || s.isExport || !s.tariffCode) throw new Error('Choose an electricity import meter.');
+    if (this.replayBusy || Date.now() < this.nextReplay) throw new Error('Wait at least 15 minutes between tariff replays.');
+    this.replayBusy = true;
+    this.nextReplay = Date.now() + 15 * 60000;
+    this.replay = undefined;
+    const { tariffCode } = s;
+    const check = () => {
+      this.assertCurrentClient(client);
+      if (tariffCode !== this.store().tariffCode || incVat !== this.vatInc()) throw new SupersededAccountRequestError();
+    };
+    try {
+      const report = await replayTariffs(client, {
+        now: new Date(),
+        days,
+        ending,
+        tariff: tariffCode,
+        incVat,
+        account: s.accountNumber,
+        mpan: s.mpxn,
+        serial: s.serial,
+        check,
+        isNight: (iso) => this.isNightTime(iso, 'Europe/London'),
+      });
+      check();
+      this.replay = { tariff: tariffCode, report };
+      return {
+        best: report.best || 'No complete comparison',
+        saving: report.saving?.toFixed(2) ?? 'Unavailable',
+        usage: report.results[0].usageCoverage,
+        prices: report.results[0].priceCoverage,
+      };
+    } finally {
+      this.replayBusy = false;
+    }
+  }
+
   /**
    * Compare the current tariff against a few candidate Octopus products using
    * the last `days` of real consumption. Returns the cheapest option and the
@@ -3040,8 +3183,21 @@ export class OctopusMeterDevice extends Homey.Device {
         standing,
         isNight: (iso: string) => this.isNightTime(iso),
       },
-      export: exportInput,
+      export: exportInput?.records.length ? exportInput : undefined,
     });
+    this.energyDay = {
+      tariff: s.tariffCode,
+      exportTariff: exportInput?.tariff,
+      exportPoint: exportInput?.point,
+      value: latestEnergyDay(now, period.start, {
+        records,
+        rates: dayRates,
+        standing,
+        incVat: this.vatInc(),
+        nightRates,
+        isNight: twoRegister ? (iso) => this.isNightTime(iso, 'Europe/London') : undefined,
+      }, exportInput && { ...exportInput, standing: null, incVat: this.vatInc() }),
+    };
     this.lastBillingRefresh = Date.now();
     this.persistBillingSummary(summary);
   }
@@ -3054,17 +3210,23 @@ export class OctopusMeterDevice extends Homey.Device {
    */
   private async exportBillingInput(
     window: { period_from: string; period_to: string },
-  ): Promise<{ records: ConsumptionRecord[]; rates: Rate[] } | undefined> {
+  ): Promise<{ records: ConsumptionRecord[]; rates: Rate[]; tariff: string; point: string } | undefined> {
     const s = this.store();
-    const meters = await this.client.discoverMeters(s.accountNumber);
-    const exp = meters.find((m) => m.isExport && m.fuel === 'electricity' && m.productCode && m.tariffCode);
+    const { client } = this;
+    const meters = await client.discoverMeters(s.accountNumber);
+    this.assertCurrentClient(client);
+    const matches = meters.filter((m) => m.isExport && m.fuel === 'electricity' && m.serial
+      && m.serial === s.serial && m.mpxn && m.mpxn !== s.mpxn);
+    const exp = matches.length === 1 ? matches[0] : undefined;
     if (!exp || !exp.productCode || !exp.tariffCode) return undefined;
     const [records, rates] = await Promise.all([
       this.client.consumption('electricity', exp.mpxn, exp.serial, { ...window, order_by: 'period' }),
       this.client.standardUnitRates('electricity', exp.productCode, exp.tariffCode, window),
     ]);
-    if (!records.length) return undefined;
-    return { records, rates };
+    this.assertCurrentClient(client);
+    return {
+      records, rates, tariff: exp.tariffCode, point: exp.mpxn,
+    };
   }
 
   /** Persist a masked, identifier-safe billing summary for the settings page. */

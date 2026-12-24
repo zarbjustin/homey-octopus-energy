@@ -3,14 +3,25 @@
 Last updated: 24 December 2026. Authoritative current-state entry point. Older
 candidate/next markers in historical records are not current instructions.
 
-## Sprints 6–11 · Local candidate
+## Sprints 12–16 · Local candidate
+
+Branch `feature/octopus-sprints-12-16` starts at PR #77 merge `b66f4bc`.
+Read the [scope and acceptance notes](reviews/community-sprints-2026-12.md).
+Node 22.23.4 with the committed lockfile passed 932 offline tests, build,
+lint, offline production audit and publish validation with the two expected
+cumulative warnings. Three widget previews used synthetic data. Review the
+branch before any PR. No remote CI, release, version change, Flow edits,
+installation or hardware checks for this candidate. Existing recovery,
+preservation and reporter evidence gaps remain open.
+
+## Sprints 6–11 · Merged in PR #77
 
 Based on Sprint 5 merge `7ec203f` (PR #76). See the
 [community review and follow-on sprints](reviews/community-sprints-2026-12.md)
 for scope, examples and acceptance gates. Node 22.23.4 passed 882 offline
 tests, lint, production audit offline, build and publish-level validation.
 The dashboard preview used synthetic data. Check actual picker IDs and
-notification receipts after separate approval. No PR, install or release yet.
+notification receipts after separate approval. No installation or release in that merge.
 
 The [public catalogue](https://apps-api.athom.com/api/v1/app/uk.co.zarb.octopusenergy)
 reported Live v1.0.45 / Build 45, with no separate Test build on 24 December.

@@ -81,6 +81,7 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
   const started = new Set(strings(previous?.started));
   const ended = new Set(strings(previous?.ended));
   const startingSoon = new Set(strings(previous?.startingSoon));
+  const visible: Array<{ start: number; end: number; joined: boolean | null }> = [];
   const feed = new Map<string, SavingSession>();
   const ambiguous = new Set<string>();
   for (const s of input) {
@@ -137,6 +138,7 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
     r.joined = s.joined !== false;
     r.reward = s.rewardPerKwh;
     records.set(s.id, r);
+    visible.push({ start, end, joined: s.joined ?? null });
     if (!existing) counts.new += 1;
     if (quiet || (!existing && start <= now)) {
       // Upgrade corruption and first discovery of active sessions seed silently.
@@ -195,6 +197,6 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
   const activeUntil = Math.max(0, ...ledger.records
     .filter((r) => r.start <= now && r.end > now).map((r) => r.end));
   return {
-    ledger, emissions: quiet || legacyOverflow ? [] : emissions, counts, activeUntil,
+    visible, ledger, emissions: quiet || legacyOverflow ? [] : emissions, counts, activeUntil,
   };
 }

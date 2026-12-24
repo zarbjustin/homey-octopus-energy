@@ -190,3 +190,14 @@ test('Settings and Summary read the same cached Go tariff without exposing priva
   assert.match(input.getTariffStatus()[0], /Intelligent Octopus Go · household/);
   assert.equal(require('../app.json').api.getTariffStatus.public, false);
 });
+
+test('flexible schedules use complete elapsed settlement periods before a fixed deadline', () => {
+  const plan = compareLoad({ ...sample, now: now + 1, by: '02:59' });
+  assert.equal(plan.count, 1);
+  assert.deepEqual(plan.slots.map((s) => s.start), [at(1), at(2), at(3), at(4)]);
+  const autumn = compareLoad({
+    ...sample, now: Date.parse('2026-10-24T23:00Z'), by: '03:00', rates: [rate(0, null, 10)],
+  });
+  assert.equal(autumn.slots.length, 8);
+  assert.equal(new Set(autumn.slots.map((s) => s.start)).size, 8);
+});

@@ -114,6 +114,7 @@ export class DispatchPoller extends AccountPoller {
       activeNow: actionable && active.length > 0,
       boostingNow: actionable && active.some((w) => w.kind === 'BOOST'),
       active,
+      planned,
       next: planned[0] ?? null,
       recentFinalised: finalised,
       observedAt: observedMs ? new Date(observedMs).toISOString() : null,

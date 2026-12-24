@@ -230,6 +230,38 @@
       return '<div class="cell"><div class="k">' + esc(label) + '</div><div class="v">' + esc(prefix || '') + n(d[key], key === 'points' ? 0 : 2) + esc(suffix || '')
         + '</div><div class="metric-age">' + provenanceBadge(title + age, 'b-' + state) + '</div>' + note + '</div>';
     }
+    function replayHtml(report, open) {
+      if (!report) return '';
+      const cash = p => p === null ? 'unavailable' : '£' + (p / 100).toFixed(2);
+      const first = report.results[0].rows;
+      let html = '<details class="health" id="replay"' + (open ? ' open' : '') + '><summary id="replay-toggle">Tariff replay · '
+        + esc(first[0].date) + ' to ' + esc(first[first.length - 1].date) + '</summary><div>Region ' + esc(report.region)
+        + ' · Direct Debit · VAT ' + (report.incVat ? 'included' : 'excluded') + ' · UK dates</div>'
+        + '<div>' + (report.best ? 'Lowest complete estimate · ' + esc(report.best) + ' · saving £' + report.saving.toFixed(2)
+          : 'No complete comparison') + '</div><small>Historical estimates only. Check eligibility with Octopus. Read ' + esc(new Date(report.observed).toLocaleString('en-GB', {timeZone:'Europe/London', dateStyle:'medium', timeStyle:'short'})) + '</small>';
+      for (const r of report.results) {
+        const id = 'offer-' + r.name;
+        html += '<details id="' + esc(id) + '"' + (document.getElementById(id)?.open ? ' open' : '') + '><summary>'
+          + esc(r.name) + ' · ' + cash(r.total) + ' · prices ' + r.priceCoverage + '% · usage ' + r.usageCoverage + '%</summary>';
+        for (const day of r.rows) {
+          html += '<div>' + esc(day.date) + ' · ' + esc(day.tariff || 'No verified tariff')
+            + ' · ' + (day.kWh === null ? 'Missing usage' : day.kWh.toFixed(2) + ' kWh') + ' · energy ' + cash(day.energy)
+            + ' + standing ' + cash(day.standing) + ' = ' + cash(day.total) + '</div>';
+        }
+        html += '</details>';
+      }
+      return html + '</details>';
+    }
+    function energyHtml(day) {
+      if (day === false) return '<section class="health">UK Energy · Waiting for a complete day in this billing period.</section>';
+      if (!day) return '';
+      const money = p => p == null ? 'unavailable' : '£' + (p / 100).toFixed(2);
+      return '<section class="health"><strong>UK Energy · ' + esc(day.date) + '</strong>'
+        + '<div>Import ' + money(day.energy) + ' + standing ' + money(day.standing) + ' = ' + money(day.total) + '</div>'
+        + (day.paired ? '<div>Export credit ' + money(day.credit) + ' · Net ' + money(day.net) + '</div>' : '')
+        + '<small>Current tariff estimate · Direct Debit · VAT ' + (day.incVat ? 'included' : 'excluded')
+        + (day.stale ? ' · Stale' : '') + '</small></section>';
+    }
     function render(d) {
       const el = document.getElementById('content');
       const planOpen = document.getElementById('plan-periods')?.open;
@@ -248,9 +280,10 @@
         + freshnessHtml(d, 'Device refresh') + '<div class="grid">' + cells + '</div>'
         + (d.tariff && d.tariff.length ? '<section class="health"><strong>' + esc(d.tariff[0])
           + '</strong><div>' + d.tariff.slice(1).map(esc).join('<br>') + '</div></section>' : '')
-        + breakdownHtml(d) + liveHtml(d) + dispatchHtml(d) + effectiveHtml(d)
+        + replayHtml(d.replay, document.getElementById('replay')?.open)
+        + energyHtml(d.energyDay) + breakdownHtml(d) + liveHtml(d) + dispatchHtml(d) + effectiveHtml(d)
         + planHtml(d, planOpen) + healthHtml(d, healthOpen);
-      if (focusId === 'plan-periods-toggle' || focusId === 'data-health-toggle') document.getElementById(focusId)?.focus();
+      if (focusId === 'replay-toggle' || focusId === 'plan-periods-toggle' || focusId === 'data-health-toggle') document.getElementById(focusId)?.focus();
     }
     function onHomeyReady(Homey) {
       document.getElementById('content').addEventListener('toggle', function () { Homey.setHeight(document.body.scrollHeight); }, true);

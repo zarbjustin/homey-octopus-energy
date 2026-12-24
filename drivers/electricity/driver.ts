@@ -23,6 +23,10 @@ interface ElectricityDevice extends Homey.Device {
   cancelChargingPlan(): Promise<void>;
   getThresholdSlots(price: number, within: number): { status: string; slots: Array<{ start: number; end: number; price: number }> };
   isInThresholdSlot(price: number, within: number): boolean;
+  runTariffReplay(days: number, ending: number): Promise<{ best: string; saving: string; usage: number; prices: number }>;
+  getPriceCoverage(by: string): {
+    state: string; reason: string; gap: string; through: string; last_success: string;
+  };
   isDailyCheapest(count: number): boolean;
   getConfiguredPriceBand(green: number, yellow: number, orange: number): string;
   getBoundedThresholdSlots(price: number, within: number, duration: number, fallback: boolean, maximum: number): {
@@ -116,6 +120,16 @@ module.exports = class ElectricityDriver extends OctopusMeterDriver {
       .registerRunListener(async (args: Args<{ price: number }>, state: { price: number; previous: number | null }) => (
         crossedBelow(state.price, state.previous, args.price)
       ));
+    flow.getConditionCard('prices_cover_until')
+      .registerRunListener(async (args: Args<{ by: string }>) => {
+        const coverage = args.device.getPriceCoverage(args.by);
+        if (coverage.state === 'unknown') throw new Error(coverage.reason);
+        return coverage.state === 'complete';
+      });
+    flow.getActionCard('replay_tariffs')
+      .registerRunListener(async (args: Args<{ days: number; ending: number }>) => args.device.runTariffReplay(args.days, args.ending));
+    flow.getActionCard('price_coverage_status')
+      .registerRunListener(async (args: Args<{ by: string }>) => args.device.getPriceCoverage(args.by));
     flow.getConditionCard('daily_cheapest_now')
       .registerRunListener(async (args: Args<{ count: number }>) => args.device.isDailyCheapest(args.count));
     for (const id of ['daily_cheapest_entered', 'daily_cheapest_left']) {

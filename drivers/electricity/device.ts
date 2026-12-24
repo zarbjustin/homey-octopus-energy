@@ -2,6 +2,7 @@
 
 import { Rate, rateAt, regionFromTariff } from '../../lib/rates';
 import { OctopusMeterDevice } from '../../lib/OctopusMeterDevice';
+import { coverageTransition } from '../../lib/pricing/coverage';
 import { currentDailyRank, inDailySelection } from '../../lib/pricing/widgetDay';
 import { goPeriod, GoPeriod } from '../../lib/pricing/goOffPeak';
 import type { Reading } from '../../lib/freshness';
@@ -110,7 +111,29 @@ module.exports = class ElectricityDevice extends OctopusMeterDevice {
     return inDailySelection(observation.rank, count);
   }
 
+  private coverageBaseline: { hours: number; last: boolean | null } | null = null;
+
+  private observeCoverage(success: boolean): void {
+    if (!this.homey.settings) return;
+    const hours = this.coverageHours();
+    const view = this.getPriceCoverage();
+    const previous = this.coverageBaseline?.hours === hours ? this.coverageBaseline.last : null;
+    // Losing evidence of complete coverage stops protection. Recovery requires
+    // a successful refresh and a complete horizon, never just a timer expiry.
+    const covered = !success && view.state === 'complete' ? null : view.state === 'complete';
+    const { last, event } = coverageTransition(previous, covered);
+    this.coverageBaseline = { hours, last };
+    if (!event) return;
+    this.trigger(event === 'lost' ? 'price_coverage_lost' : 'price_coverage_restored', { hours, ...view });
+    if (this.notifyEnabled('notify_price_coverage')) {
+      const gap = view.gap ? ` · first gap ${view.gap}` : '';
+      this.notify(`${this.getName()} · ${hours} h price coverage ${event} · ${view.reason}${gap}`)
+        .catch(() => this.error('Coverage notification failed'));
+    }
+  }
+
   protected afterPriceRefresh(success: boolean): void {
+    this.observeCoverage(success);
     const current = success ? this.dailyObservation() : null;
     const previous = this.previousDaily;
     this.previousDaily = current;
@@ -332,6 +355,7 @@ module.exports = class ElectricityDevice extends OctopusMeterDevice {
 
   protected async onCredentialsApplied(): Promise<void> {
     this.previousDaily = null;
+    this.coverageBaseline = null;
     this.previousGoPeriod = null;
     // If live power is active, re-point the shared subscription at the (possibly
     // new) account without disturbing the measure_power capability.

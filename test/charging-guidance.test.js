@@ -13,6 +13,8 @@ const card = (kind, id) => compose[kind].find((entry) => entry.id === id);
 test('additive charging follow-up preserves every released electricity Flow contract', () => {
   const contracts = structuredClone(compose);
   const additions = new Set([
+    'replay_tariffs',
+    'prices_cover_until', 'price_coverage_status', 'price_coverage_lost', 'price_coverage_restored',
     'enough_threshold_time_before', 'charging_plan_decision_is', 'configure_charging_plan_standard',
     'get_charging_plan_status', 'charging_plan_decision_changed', 'estimate_battery_duration',
     'go_off_peak_started', 'go_off_peak_ended', 'go_off_peak_active',
