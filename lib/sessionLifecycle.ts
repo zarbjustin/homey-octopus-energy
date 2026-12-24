@@ -58,6 +58,8 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
     overflow: 0,
     pruned: 0,
     tracked: 0,
+    unjoined: 0,
+    seeded: 0,
   };
   const records = new Map<string, SessionRecord>();
   const oldRecords = Array.isArray(previous?.records) ? previous.records : [];
@@ -141,13 +143,17 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
       r.announced = true;
       if (start <= now) r.started = true;
       if (quiet) counts.suppressed += 1;
+      else counts.seeded += 1;
     }
     if (!r.announced && start > now) {
       r.announced = true;
       emissions.push({ kind: 'announced', session: { ...r } });
     }
     known.add(s.id);
-    if (!r.joined) continue;
+    if (!r.joined) {
+      counts.unjoined += 1;
+      continue;
+    }
     if (start > now && !quiet) {
       const minutesUntil = Math.round((start - now) / 60_000);
       const key = `${s.id}:${Math.floor(minutesUntil / 15)}`;

@@ -112,16 +112,16 @@
     }
 
     function onHomeyReady(Homey) {
-      let deviceId = '';
-      try {
-        const settings = Homey.getSettings();
-        if (settings && settings.device) {
-          deviceId = (typeof settings.device === 'object') ? (settings.device.id || '') : settings.device;
-        }
-      } catch (e) { /* no settings */ }
-
       async function load() {
+        let deviceId = '';
         try {
+          const settings = Homey.getSettings();
+          if (settings && settings.device) {
+            deviceId = (typeof settings.device === 'object') ? (settings.device.id || '') : settings.device;
+          }
+        } catch (e) { /* no settings */ }
+        try {
+          if (Homey.getDeviceIds) deviceId = Homey.getDeviceIds()[0] || deviceId;
           const data = await Homey.api('GET', '/?id=' + encodeURIComponent(deviceId));
           render(data);
           Homey.setHeight(document.body.scrollHeight);

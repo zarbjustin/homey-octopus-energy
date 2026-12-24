@@ -21,7 +21,8 @@
   "capabilitiesOptions": {
     "meter_gas": {
       "title": {
-        "en": "Total gas"
+        "en": "Tracked gas usage",
+        "nl": "Bijgehouden gasverbruik"
       }
     },
     "alarm_generic": {
@@ -99,7 +100,7 @@
       },
       "value": "m3",
       "hint": {
-        "en": "Smart (SMETS2) gas meters usually report cubic metres; older meters may report kWh."
+        "en": "Choose the unit Octopus reports for your meter. Tracked gas usage adds up the consumption Homey receives and displays it in m³. Use the physical meter display for the register reading."
       },
       "values": [
         { "id": "m3", "label": { "en": "Cubic metres (m³)" } },

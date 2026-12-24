@@ -1,6 +1,6 @@
 # Project Handover
 
-Last updated: 21 December 2026
+Last updated: 24 December 2026
 
 > **AI/LLM takeover:** start with [`docs/ai-handover.md`](docs/ai-handover.md), then read
 > [`AGENTS.md`](AGENTS.md), [`docs/roadmap-next.md`](docs/roadmap-next.md), and
@@ -9,6 +9,17 @@ Last updated: 21 December 2026
 > in the current takeover or roadmap documents.
 
 ## Current state
+
+- **24 December 2026 — Sprints 6–11, local candidate.** Sprint 5 merged in
+  PR #76 as `7ec203f`. Protected both session feeds against replaced clients,
+  clarified gas and planned charging, added dashboard device selection, daily
+  ranking Flows, cached tariff explanations, optional health alerts and
+  advisory load and surplus estimates. See the
+  [review, arithmetic and field gates](docs/reviews/community-sprints-2026-12.md).
+  Node 22.23.4 with the lockfile passed 882 tests, build, lint, offline production
+  audit and publish validation with the two expected cumulative warnings.
+  Browser preview used synthetic fixtures. No device, Flow, release or
+  publication changes. The catalogue showed Live Build 45 and no separate Test.
 
 - **21 December 2026 — Sprint 5 offline candidate.** Retired the unused planned
   and completed dispatch caches. A poll interrupted by a credential change

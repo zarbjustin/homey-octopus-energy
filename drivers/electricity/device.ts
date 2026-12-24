@@ -2,6 +2,7 @@
 
 import { Rate, rateAt, regionFromTariff } from '../../lib/rates';
 import { OctopusMeterDevice } from '../../lib/OctopusMeterDevice';
+import { currentDailyRank, inDailySelection } from '../../lib/pricing/widgetDay';
 import { goPeriod, GoPeriod } from '../../lib/pricing/goOffPeak';
 import type { Reading } from '../../lib/freshness';
 import {
@@ -21,6 +22,8 @@ interface LiveDemandApp {
 module.exports = class ElectricityDevice extends OctopusMeterDevice {
 
   private previousPrice: number | null = null;
+
+  private previousDaily: { rank: number; start: number; tariff: string } | null = null;
 
   private previousGoPeriod: GoPeriod | null = null;
 
@@ -89,6 +92,32 @@ module.exports = class ElectricityDevice extends OctopusMeterDevice {
   /** Is the current half-hour on the Economy 7 night (off-peak) register? */
   isNightRate(): boolean {
     return this.isTwoRegisterTariff() && this.isNightTime(new Date().toISOString());
+  }
+
+  private dailyObservation() {
+    if (this.rateSource !== 'rest') return null;
+    const freshness = this.getDataFreshness();
+    if (freshness.problem || freshness.sources.prices?.state !== 'current') return null;
+    const rank = currentDailyRank(this.rates, new Date(), this.homey.clock.getTimezone(), this.vatInc());
+    return rank && { ...rank, tariff: this.getStoreValue('tariffCode') };
+  }
+
+  isDailyCheapest(count: number): boolean {
+    const observation = this.dailyObservation();
+    if (!observation) {
+      throw new Error('A complete, fresh day of half-hour prices is required.');
+    }
+    return inDailySelection(observation.rank, count);
+  }
+
+  protected afterPriceRefresh(success: boolean): void {
+    const current = success ? this.dailyObservation() : null;
+    const previous = this.previousDaily;
+    this.previousDaily = current;
+    if (!current || !previous || previous.tariff !== current.tariff
+      || current.start - previous.start !== 1800000 || previous.rank === current.rank) return;
+    this.trigger(current.rank < previous.rank ? 'daily_cheapest_entered' : 'daily_cheapest_left',
+      {}, { previous: previous.rank, rank: current.rank });
   }
 
   isGoOffPeakActive(): boolean {
@@ -302,6 +331,8 @@ module.exports = class ElectricityDevice extends OctopusMeterDevice {
   }
 
   protected async onCredentialsApplied(): Promise<void> {
+    this.previousDaily = null;
+    this.previousGoPeriod = null;
     // If live power is active, re-point the shared subscription at the (possibly
     // new) account without disturbing the measure_power capability.
     if (this.liveSubscribedAccount !== null && this.getSetting('live_power')) {

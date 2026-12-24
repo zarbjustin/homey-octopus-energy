@@ -32,6 +32,11 @@
   },
   "permissions": [],
   "api": {
+    "getTariffStatus": {
+      "method": "GET",
+      "path": "/tariff/status",
+      "public": false
+    },
     "getSupportSnapshot": {
       "method": "GET",
       "path": "/support/snapshot",

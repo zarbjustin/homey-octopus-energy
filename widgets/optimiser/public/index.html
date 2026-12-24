@@ -23,12 +23,34 @@
     .b-current { background: #dcfce7; color: #166534; }
     .b-stale { background: #fef3c7; color: #92400e; }
     .b-unknown { background: #e5e7eb; color: #374151; }
+    details { border-top: 1px solid #8886; margin-top: 10px; padding-top: 8px; font-size: 12px; }
+    summary { cursor: pointer; font-weight: 650; }
+    form { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; align-items: end; }
+    [hidden] { display: none; }
+    label { display: grid; gap: 3px; font-size: 11px; }
+    input { background: transparent; color: inherit; border: 1px solid #888; border-radius: 6px; padding: 5px; width: 5em; }
+    input[type=time] { width: 8em; }
+    form button { padding: 7px 12px; background: #075985; color: white; }
+    #advice::first-line { font-weight: 700; font-size: 13px; }
+    #advice { display: block; line-height: 1.5; white-space: pre-line; }
   </style>
 </head>
 <body>
   <div id="content" aria-live="polite" role="region" aria-label="Energy optimiser">
     <div class="err">Loading...</div>
   </div>
+  <details id="comparison">
+    <summary>Run now or wait?</summary>
+    <form id="load-form">
+      <label>Hours<input name="hours" type="number" min="0.5" max="12" step="0.5" required value="2"></label>
+      <label>kWh<input name="energy" type="number" min="0.01" max="500" step="0.01" required value="2"></label>
+      <label>Finish by · Homey time<input name="by" type="time" required value="07:00"></label>
+      <label id="losses" hidden>Storage efficiency % (optional)<input name="efficiency" type="number" min="0.1" max="100" step="0.1"></label>
+      <button type="submit">Compare</button>
+    </form>
+    <output id="advice" aria-live="polite"></output>
+    <div class="estimate">Constant load, next finish time. Select both meters in settings for a surplus estimate. No device control.</div>
+  </details>
   <script type="text/javascript">
     function esc(value) {
       return String(value).replace(/[&<>"']/g, function (char) {
@@ -111,11 +133,90 @@
       });
     }
     var HomeyRef;
-    var deviceId = '';
+    function meters() {
+      var ids = HomeyRef.getDeviceIds ? HomeyRef.getDeviceIds() : [];
+      if (ids.length > 2) throw new Error('Select one import and at most one export meter.');
+      if (ids.length) return { input: ids[0], output: ids[1] || '' };
+      var settings = HomeyRef.getSettings() || {};
+      function id(device) { return device && typeof device === 'object' ? (device.id || '') : (device || ''); }
+      return { input: id(settings.device), output: '' };
+    }
+    var version = 0;
+    var active = false;
+    var selection = '';
+    var finish = null;
+    function describe(data) {
+      if (data.error) return data.error;
+      var p = data.load;
+      var clock = new Intl.DateTimeFormat('en-GB', {
+        timeZone: p.zone, weekday: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
+      });
+      function period(w) {
+        var first = new Date(w.start);
+        var last = new Date(w.end);
+        var offset = function (date) {
+          return clock.formatToParts(date).find(function (part) { return part.type === 'timeZoneName'; }).value;
+        };
+        if (clock.formatRange && offset(first) === offset(last)) return clock.formatRange(first, last);
+        return clock.format(first) + ' – ' + clock.format(last);
+      }
+      function cost(w) { return period(w) + '\n' + w.price + ' p/kWh average · ' + w.cost + 'p'; }
+      var lines = [
+        (p.wait ? 'Grid power · wait and save about ' + p.saving + 'p' : 'Grid power · no cheaper start'),
+        data.name + ' · ' + p.energy + ' kWh · ' + (p.incVat ? 'incl.' : 'excl.') + ' VAT',
+        'Now ' + cost(p.immediate),
+        p.later ? 'Best later ' + cost(p.later) : 'No later half-hour start fits.'
+      ];
+      if (p.wait && p.carbonDifference !== null) lines.push('Forecast CO₂ reduction vs now · ' + p.carbonDifference + ' g');
+      if (data.surplusError) lines.push('Surplus unavailable · ' + data.surplusError);
+      var s = data.surplus;
+      if (s) {
+        lines.push('', 'With surplus · ' + data.exportName, 'Use directly now · 0p grid cost',
+          'Sell ' + period(p.immediate) + '\n' + s.exportPrice + ' p/kWh · ' + s.revenue + 'p revenue',
+          'Buy ' + cost(s.later), (s.netCost < 0 ? 'Net credit ' + (-s.netCost) + 'p' : 'Net cost ' + s.netCost + 'p') + ' vs direct use');
+        if (s.storage) lines.push('Store at ' + s.storage.efficiency + '% · buy ' + s.storage.gridKwh
+          + ' kWh to cover losses · ' + s.storage.cost + 'p');
+      }
+      return lines.join('\n');
+    }
+    function size() { HomeyRef.setHeight(document.body.scrollHeight); }
+    function clearAdvice() {
+      version += 1;
+      active = false;
+      finish = null;
+      document.getElementById('advice').textContent = '';
+      size();
+    }
+    async function compare() {
+      var form = document.getElementById('load-form').elements;
+      var output = document.getElementById('advice');
+      var request = ++version;
+      active = true;
+      try {
+        var pair = meters();
+        var args = { id: pair.input, export_id: pair.output, duration: form.hours.value, by: finish || form.by.value,
+          energy: form.energy.value, efficiency: form.efficiency.value, compare: 1 };
+        var path = '/?' + Object.keys(args).map(function (k) { return k + '=' + encodeURIComponent(args[k]); }).join('&');
+        var data = await HomeyRef.api('GET', path);
+        if (request === version) {
+          if (data.load) finish = data.load.deadline;
+          output.textContent = describe(data);
+        }
+      } catch (err) {
+        if (request === version) output.textContent = 'Unable to compare cached rates.';
+      }
+      size();
+    }
     async function load() {
       if (!HomeyRef) return;
       try {
-        var query = '/?id=' + encodeURIComponent(deviceId)
+        var pair = meters();
+        if (selection !== JSON.stringify(pair)) clearAdvice();
+        selection = JSON.stringify(pair);
+        document.getElementById('losses').hidden = !pair.output;
+        if (active) compare();
+        var query = '/?id=' + encodeURIComponent(pair.input)
+          + '&export_id=' + encodeURIComponent(pair.output)
           + '&duration=' + encodeURIComponent(state.duration)
           + '&within=' + encodeURIComponent(state.within)
           + '&greenness=' + encodeURIComponent(state.greenness);
@@ -123,17 +224,19 @@
         render(data);
         HomeyRef.setHeight(document.body.scrollHeight);
       } catch (err) {
+        clearAdvice();
         render({ error: (err && err.message) || 'Error' });
       }
     }
     function onHomeyReady(Homey) {
       HomeyRef = Homey;
-      try {
-        var settings = Homey.getSettings();
-        if (settings && settings.device) {
-          deviceId = (typeof settings.device === 'object') ? (settings.device.id || '') : settings.device;
-        }
-      } catch (e) {}
+      document.getElementById('comparison').addEventListener('toggle', size);
+      document.getElementById('load-form').addEventListener('input', clearAdvice);
+      document.getElementById('load-form').addEventListener('submit', function (event) {
+        event.preventDefault();
+        clearAdvice();
+        compare();
+      });
       load();
       setInterval(load, 60000);
       Homey.ready();

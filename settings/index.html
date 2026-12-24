@@ -47,6 +47,9 @@
   <h2>Notifications</h2>
   <p>Choose which events should post a Homey timeline notification.</p>
   <div class="field">
+    <label><input type="checkbox" id="notify_source_health" /> Alert when prices, usage, balance or carbon become stale or recover</label>
+  </div>
+  <div class="field">
     <label><input type="checkbox" id="notify_plunge" /> Negative (plunge) prices</label>
   </div>
   <div class="field">
@@ -125,6 +128,9 @@
     <li><span>No Intelligent dispatch status recorded yet.</span></li>
   </ul>
 
+  <h2>Tariffs</h2>
+  <button type="button" id="read-tariffs">Show cached prices and coverage</button>
+  <p id="tariff-status" role="status" style="white-space:pre-line"></p>
   <h2>Integration status</h2>
   <p>Sources update independently. Consumption is delayed settlement data, not
      live demand. A recent price update does not guarantee prices through your
@@ -167,7 +173,14 @@
       return labels[area] + ': ' + last + '. ' + advice;
     }
     function onHomeyReady(Homey) {
-      const checks = ['notify_plunge', 'notify_saving_sessions', 'notify_free_electricity', 'notify_dispatch', 'notify_low_balance', 'effective_rate_estimate', 'enable_boost_control'];
+      document.getElementById('read-tariffs').addEventListener('click', () => {
+        const status = document.getElementById('tariff-status');
+        Homey.api('GET', '/tariff/status', null, (err, rows) => {
+          status.textContent = err || !rows || !rows.length ? 'No cached tariff status available.'
+            : rows.map((row) => [row.name, ...row.lines].join('\n')).join('\n\n');
+        });
+      });
+      const checks = ['notify_source_health', 'notify_plunge', 'notify_saving_sessions', 'notify_free_electricity', 'notify_dispatch', 'notify_low_balance', 'effective_rate_estimate', 'enable_boost_control'];
       const defaults = { notify_plunge: true, notify_saving_sessions: true, notify_free_electricity: true };
 
       checks.forEach((key) => {
@@ -252,6 +265,12 @@
           }
           detail.textContent = message;
           item.append(title, detail);
+          for (const event of (value.history || []).slice(0, 6)) {
+            const row = document.createElement('small');
+            row.style.display = 'block';
+            row.textContent = new Date(event.at).toLocaleString() + ' · ' + event.summary;
+            detail.appendChild(row);
+          }
           status.appendChild(item);
         });
       });

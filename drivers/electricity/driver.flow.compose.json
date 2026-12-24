@@ -1,6 +1,60 @@
 {
   "triggers": [
     {
+      "id": "daily_cheapest_left",
+      "title": {
+        "en": "A daily cheapest period ended"
+      },
+      "titleFormatted": {
+        "en": "Left today’s [[count]] cheapest half-hours"
+      },
+      "hint": {
+        "en": "Match the Electricity Prices widget’s count on this meter. Earlier times win ties. Requires a complete day of half-hour rates. Observed on price refresh. No startup or missed-period replay."
+      },
+      "args": [
+        {
+          "type": "number",
+          "name": "count",
+          "min": 1,
+          "max": 24,
+          "step": 1,
+          "placeholder": {
+            "en": "6"
+          },
+          "title": {
+            "en": "Half-hours"
+          }
+        }
+      ]
+    },
+    {
+      "id": "daily_cheapest_entered",
+      "title": {
+        "en": "A daily cheapest period started"
+      },
+      "titleFormatted": {
+        "en": "Entered today’s [[count]] cheapest half-hours"
+      },
+      "hint": {
+        "en": "Match the Electricity Prices widget’s count on this meter. Earlier times win ties. Requires a complete day of half-hour rates. Observed on price refresh. No startup or missed-period replay."
+      },
+      "args": [
+        {
+          "type": "number",
+          "name": "count",
+          "min": 1,
+          "max": 24,
+          "step": 1,
+          "placeholder": {
+            "en": "6"
+          },
+          "title": {
+            "en": "Half-hours"
+          }
+        }
+      ]
+    },
+    {
       "id": "go_off_peak_started",
       "title": { "en": "Octopus Go off-peak started" },
       "hint": { "en": "Runs when the meter observes the start of a published standard Octopus Go off-peak period. Runs on the next successful price refresh after the boundary. Does not replay missed periods or fire on startup." }
@@ -542,6 +596,33 @@
     }
   ],
   "conditions": [
+    {
+      "id": "daily_cheapest_now",
+      "title": {
+        "en": "Now !{{is|is not}} one of today’s cheapest half-hours"
+      },
+      "titleFormatted": {
+        "en": "Now !{{is|is not}} one of today’s [[count]] cheapest half-hours"
+      },
+      "hint": {
+        "en": "Match the Electricity Prices widget’s count on this meter. Earlier times win ties. Requires a complete day of half-hour rates. Colours show price bands. For Go use the off-peak card."
+      },
+      "args": [
+        {
+          "type": "number",
+          "name": "count",
+          "min": 1,
+          "max": 24,
+          "step": 1,
+          "placeholder": {
+            "en": "6"
+          },
+          "title": {
+            "en": "Half-hours"
+          }
+        }
+      ]
+    },
     {
       "id": "go_off_peak_active",
       "title": { "en": "Octopus Go off-peak !{{is|isn't}} active" },
@@ -1362,6 +1443,107 @@
     }
   ],
   "actions": [
+    {
+      "id": "compare_run_now",
+      "title": {
+        "en": "Compare running now with waiting"
+      },
+      "titleFormatted": {
+        "en": "Compare [[duration]] h using [[energy]] kWh by [[by]]"
+      },
+      "hint": {
+        "en": "Compare a constant load now and at later half-hour starts. Use the next HH:MM in Homey time or a fixed UTC timestamp with milliseconds. Requires complete prices. No equipment is controlled."
+      },
+      "args": [
+        {
+          "type": "number",
+          "name": "duration",
+          "min": 0.5,
+          "max": 12,
+          "step": 0.5,
+          "title": {
+            "en": "Hours"
+          },
+          "placeholder": {
+            "en": "2"
+          }
+        },
+        {
+          "type": "number",
+          "name": "energy",
+          "min": 0.01,
+          "max": 500,
+          "step": 0.01,
+          "title": {
+            "en": "Estimated energy (kWh)"
+          },
+          "placeholder": {
+            "en": "2"
+          }
+        },
+        {
+          "type": "text",
+          "name": "by",
+          "title": {
+            "en": "Finish by (HH:MM)"
+          },
+          "placeholder": {
+            "en": "07:00"
+          }
+        }
+      ],
+      "tokens": [
+        {
+          "type": "boolean",
+          "name": "wait",
+          "title": {
+            "en": "Cheaper to wait"
+          }
+        },
+        {
+          "type": "string",
+          "name": "start",
+          "title": {
+            "en": "Recommended start (ISO)"
+          }
+        },
+        {
+          "type": "string",
+          "name": "end",
+          "title": {
+            "en": "Finish (ISO)"
+          }
+        },
+        {
+          "type": "number",
+          "name": "now_pence",
+          "title": {
+            "en": "Estimated cost now (p)"
+          }
+        },
+        {
+          "type": "number",
+          "name": "best_pence",
+          "title": {
+            "en": "Recommended cost (p)"
+          }
+        },
+        {
+          "type": "number",
+          "name": "saving_pence",
+          "title": {
+            "en": "Estimated saving (p)"
+          }
+        },
+        {
+          "type": "string",
+          "name": "carbon_difference",
+          "title": {
+            "en": "Forecast CO₂ reduction (g) or Unavailable"
+          }
+        }
+      ]
+    },
     {
       "id": "estimate_battery_duration",
       "title": { "en": "Estimate charging duration for a battery target" },

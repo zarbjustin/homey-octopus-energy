@@ -1,5 +1,10 @@
 {
   "name": { "en": "Export Earnings" },
+  "devices": {
+    "type": "app",
+    "singular": true,
+    "filter": { "capabilities": "octopus_earnings_today" }
+  },
   "settings": [
     {
       "id": "device",

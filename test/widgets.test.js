@@ -257,3 +257,48 @@ test('summary widget renders the estimated effective rate and EV pricing separat
   // Every dynamic value goes through esc()/n(); null renders as an en dash.
   assert.match(html, /function confBadge\(/);
 });
+
+test('all widget manifests support the app-scoped picker, with two registers only on Optimiser', () => {
+  for (const [name] of [...widgetApis, ['summary']]) {
+    const manifest = require(`../widgets/${name}/widget.compose.json`);
+    assert.equal(manifest.devices.type, 'app');
+    assert.equal(manifest.devices.singular, name !== 'optimiser');
+    assert.ok(manifest.devices.filter.capabilities);
+    const html = fs.readFileSync(`widgets/${name}/public/index.html`, 'utf8');
+    assert.match(html, /getDeviceIds\(\)/);
+    const inline = html.match(/<script type="text\/javascript">([\s\S]*?)<\/script>/)[1];
+    assert.doesNotThrow(() => new vm.Script(inline), name);
+  }
+});
+
+test('price widget honours native picks after a reload and safely retains support for old settings', async () => {
+  const html = fs.readFileSync('widgets/price/public/index.html', 'utf8');
+  const script = html.match(/<script type="text\/javascript">([\s\S]*?)<\/script>/)[1];
+  const content = {};
+  let refresh;
+  const context = vm.createContext({
+    document: { getElementById: () => content, body: { scrollHeight: 123 } },
+    setInterval: (fn) => {
+      refresh = fn;
+    },
+  });
+  vm.runInContext(script, context);
+  let selected = ['first'];
+  const homey = {
+    getDeviceIds: () => selected,
+    getSettings: () => ({ device: { id: 'legacy' } }),
+    ready() {},
+    setHeight() {},
+    api: async (_, url) => ({ name: new URL(url, 'http://localhost').searchParams.get('id') }),
+  };
+  context.onHomeyReady(homey);
+  await refresh();
+  assert.match(content.innerHTML, /first/);
+  selected = ['second & <home>'];
+  await refresh();
+  assert.match(content.innerHTML, /second &amp; &lt;home&gt;/);
+  assert.doesNotMatch(content.innerHTML, /first/);
+  delete homey.getDeviceIds;
+  await refresh();
+  assert.match(content.innerHTML, /legacy/);
+});

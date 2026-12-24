@@ -22,7 +22,9 @@ module.exports = {
           device = found; selectedDriver = driverId;
         }
         if (device) break;
-      } else if (!device && devices[0]) {
+      } else if (devices.length > 1 || (device && devices.length)) {
+        return { error: 'Choose a meter in widget settings.' };
+      } else if (devices[0]) {
         device = devices[0]; selectedDriver = driverId;
       }
     }
@@ -55,6 +57,7 @@ module.exports = {
     };
     return {
       name: device.getName(),
+      tariff: typeof device.getTariffStatus === 'function' ? device.getTariffStatus() : [],
       freshness,
       metricFreshness: summaryMetricFreshness(freshness, metrics),
       health: typeof device.getDataHealthView === 'function' ? device.getDataHealthView() : null,

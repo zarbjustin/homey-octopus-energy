@@ -35,6 +35,10 @@ behaviour even without identifiers. See the
 
 Public tariff prices need no auth; consumption and balance use your API key.
 
+On the Gas Meter, **Tracked gas usage** is the running total in m³ that Homey
+builds from Octopus consumption data. For a register reading, use the number
+on the physical gas meter.
+
 ## Charging Flows
 
 “There are cheap slots before a deadline” checks future availability. It does
@@ -44,12 +48,30 @@ See the [charging Flow guide](docs/charging-flows.md) for the
 configure/start/stop recipes, late battery changes, missing prices and the
 difference between a price cap and the cheapest remaining slot.
 
-Unreleased source candidate (9 October): Standard-compatible plan setup, cheaper
-time capacity and plan status, decision-change events and an explicit-input
-battery-duration estimate. The existing Summary widget shows selected periods,
-budgets and caps; Summary/settings explain source ages and safe next steps.
-These six additive cards and UI changes are not in released v1.0.39 / Build 39.
-See the [implementation and pending delivery record](docs/handover/charging-summary-health-and-battery.md).
+## Using the new Flow cards and widgets in this source candidate
+
+- On a half-hour tariff, select the same electricity meter and count (1–24)
+  in **Electricity Prices** and **Now is one of today’s cheapest half-hours**.
+  Earlier slots win ties. The chart colours can represent price bands. The
+  numbered list gives the daily selection. Missing or stale coverage stops
+  the condition in either direction. Entry and exit triggers observe adjacent
+  periods on a successful refresh. Keep independent equipment stop limits.
+- On standard Octopus Go, use **Octopus Go off-peak** cards and the chart’s
+  actual low-rate periods. An Intelligent Go charging window shows planned
+  activity. Only an EV or charger measurement can confirm charging power.
+- In **Energy Optimiser**, expand **Run now or wait?**, enter a duration, kWh
+  and finish time, then compare estimated grid costs. **Compare running now with
+  waiting** returns the recommendation to Advanced Flow. Choose a fixed UTC
+  timestamp with milliseconds in Flow if the deadline must expire. HH:MM
+  means the next occurrence in Homey time.
+- For surplus estimates select both the import and export registers of the
+  same physical meter. Supply round-trip efficiency only to model storage.
+  The app assumes enough surplus for the load. It issues no control commands.
+- Open **Summary** or **Settings → Tariffs** to see cached coverage.
+  Source alerts are optional and default to off. Settings also shows recent
+  Saving Session and Power Up trigger attempts.
+
+See the [worked example, limits and next sprints](docs/reviews/community-sprints-2026-12.md).
 
 ## Development
 
@@ -75,12 +97,13 @@ npx homey app install # install on the configured local Homey Pro
 
 ## Current release
 
-Source version `1.0.39`. The [Test channel](https://homey.app/a/uk.co.zarb.octopusenergy/test/)
-is Build 39; Build 38 / v1.0.38 is Live (verified 7 October 2026).
-Homey App Store builds are uploaded by the publish
-workflow; promotion to Test/Live is a manual dashboard step. The committed
-multi-model roadmap and its optional BL-25/26/27/31 follow-ons are complete.
-Highlights across the recent releases:
+The [Homey catalogue](https://apps-api.athom.com/api/v1/app/uk.co.zarb.octopusenergy)
+listed v1.0.45 / Build 45 as Live on 24 December 2026, with no separate Test
+build. Source changes above are pending review and release. The release
+workflow validates a tag and commit before any authorised publication.
+
+- **v1.0.45** — standard Go price periods, faster tariff switching and three
+  off-peak Flow cards.
 
 - **v1.0.39** — clearer charging Flow hints and Standard Flow guidance for
   future versus current eligibility, late battery-low events and separate stops.

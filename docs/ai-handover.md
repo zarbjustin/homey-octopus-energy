@@ -1,11 +1,25 @@
 # AI and LLM Handover
 
-Last updated: 21 December 2026. Authoritative current-state entry point. Older
+Last updated: 24 December 2026. Authoritative current-state entry point. Older
 candidate/next markers in historical records are not current instructions.
+
+## Sprints 6–11 · Local candidate
+
+Based on Sprint 5 merge `7ec203f` (PR #76). See the
+[community review and follow-on sprints](reviews/community-sprints-2026-12.md)
+for scope, examples and acceptance gates. Node 22.23.4 passed 882 offline
+tests, lint, production audit offline, build and publish-level validation.
+The dashboard preview used synthetic data. Check actual picker IDs and
+notification receipts after separate approval. No PR, install or release yet.
+
+The [public catalogue](https://apps-api.athom.com/api/v1/app/uk.co.zarb.octopusenergy)
+reported Live v1.0.45 / Build 45, with no separate Test build on 24 December.
+Tag `v1.0.45` resolves to `db41098`. A dry run on that tag cannot validate
+the latest candidate. No fresh read of the selected Pro was made.
 
 ## Sprint 5 charging schedule reads
 
-The local `fix/dispatch-key-rotation` branch removes two unused dispatch caches.
+Sprint 5 removed two unused dispatch caches.
 The poller discards a superseded read before it can update the schedule,
 eligibility or Flow events. All 855 tests passed offline, including both
 response orders for legacy plans, device plans and completed windows.
@@ -25,7 +39,7 @@ Flow editor still need separate acceptance before release.
 Sprint 2 meter checkpoints and consumption freshness merged in PR #73 as
 `6fa463c`. Hardware continuity has yet to be verified.
 
-## Octopus Go tariff and widget candidate
+## Earlier Octopus Go tariff and widget verification
 
 Go Flow card follow-up on 22 November adds an active condition plus observed
 start and end triggers. The condition requires current REST price evidence for
@@ -68,7 +82,7 @@ for preservation. Homey registered Electricity Prices under the existing
 widget ID and still lists its dashboard instance. Browser access was
 unavailable for a visual dashboard check. The install was local.
 
-## Current baseline
+## Historical October baseline for the recovery investigation
 
 | Gate | Last verified evidence |
 |---|---|

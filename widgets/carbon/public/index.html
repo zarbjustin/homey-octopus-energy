@@ -80,10 +80,11 @@
       el.innerHTML = html;
     }
     function onHomeyReady(Homey) {
-      let deviceId = '';
-      try { const s = Homey.getSettings(); if (s && s.device) deviceId = (typeof s.device === 'object') ? (s.device.id || '') : s.device; } catch (e) {}
       async function load() {
+        let deviceId = '';
+        try { const s = Homey.getSettings(); if (s && s.device) deviceId = (typeof s.device === 'object') ? (s.device.id || '') : s.device; } catch (e) {}
         try {
+          if (Homey.getDeviceIds) deviceId = Homey.getDeviceIds()[0] || deviceId;
           const data = await Homey.api('GET', '/?id=' + encodeURIComponent(deviceId));
           render(data); Homey.setHeight(document.body.scrollHeight);
         } catch (err) { render({ error: (err && err.message) || 'Error' }); }

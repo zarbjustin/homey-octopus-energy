@@ -256,7 +256,7 @@
       if (!best.length) {
         return hasLongPeriods ? '' : '<div class="muted">Set “Highlight cheapest slots” above 0 to see best times.</div>';
       }
-      best.sort(function (a, b) { return a.price - b.price; });
+      best.sort(function (a, b) { return a.rank && b.rank ? a.rank - b.rank : a.price - b.price; });
       var rows = best.map(function (s, i) {
         var cls = 'li';
         if (s.price < 0) cls += ' plunge';
@@ -315,7 +315,16 @@
       html += '</div>';
 
       html += renderChart(slots, ticks, options);
-      html += renderBestList(slots, hasLongPeriods);
+      var ranked = STATE.tab === 'tomorrow' ? d.tomorrowRanked : d.todayRanked;
+      if (!hasLongPeriods && ranked === false) {
+        html += '<div class="muted">Ranking needs a complete day of fresh half-hour prices.</div>';
+      } else {
+        html += renderBestList(slots, hasLongPeriods);
+        var count = slots.filter(function (slot) { return slot.cheapest; }).length;
+        if (ranked && count) html += '<div class="muted">Use ' + count
+          + (count === 1 ? ' half-hour' : ' half-hours') + ' in Flow to match this list.'
+          + (options.mode === 'price_bands' ? ' Colours use price bands.' : '') + '</div>';
+      }
 
       el.innerHTML = html;
     }
@@ -357,6 +366,7 @@
             if (settings.palette) palette = settings.palette;
           }
         } catch (e) { /* no settings */ }
+        if (Homey.getDeviceIds) deviceId = Homey.getDeviceIds()[0] || deviceId;
         return {
           deviceId: deviceId, cheapest: cheapest, colourMode: colourMode,
           greenMax: greenMax, yellowMax: yellowMax, orangeMax: orangeMax, palette: palette
@@ -368,8 +378,8 @@
         if (loading) return;
         loading = true;
         // Re-read settings each poll so changing "cheapest slots" updates live.
-        var s = readSettings();
         try {
+          var s = readSettings();
           var q = '/?id=' + encodeURIComponent(s.deviceId)
             + '&cheapest=' + encodeURIComponent(s.cheapest)
             + '&colour_mode=' + encodeURIComponent(s.colourMode)
