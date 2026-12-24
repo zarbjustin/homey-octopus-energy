@@ -23,6 +23,7 @@ interface ElectricityDevice extends Homey.Device {
   cancelChargingPlan(): Promise<void>;
   getThresholdSlots(price: number, within: number): { status: string; slots: Array<{ start: number; end: number; price: number }> };
   isInThresholdSlot(price: number, within: number): boolean;
+  runTariffReplay(days: number, ending: number): Promise<{ best: string; saving: string; usage: number; prices: number }>;
   getPriceCoverage(by: string): {
     state: string; reason: string; gap: string; through: string; last_success: string;
   };
@@ -125,6 +126,8 @@ module.exports = class ElectricityDriver extends OctopusMeterDriver {
         if (coverage.state === 'unknown') throw new Error(coverage.reason);
         return coverage.state === 'complete';
       });
+    flow.getActionCard('replay_tariffs')
+      .registerRunListener(async (args: Args<{ days: number; ending: number }>) => args.device.runTariffReplay(args.days, args.ending));
     flow.getActionCard('price_coverage_status')
       .registerRunListener(async (args: Args<{ by: string }>) => args.device.getPriceCoverage(args.by));
     flow.getConditionCard('daily_cheapest_now')

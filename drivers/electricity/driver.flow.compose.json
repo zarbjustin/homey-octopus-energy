@@ -1574,6 +1574,76 @@
   ],
   "actions": [
     {
+      "id": "replay_tariffs",
+      "title": {
+        "en": "Replay settled UK tariff costs"
+      },
+      "hint": {
+        "en": "Read historical import prices and settled usage. Open Summary for the daily estimates. A missing price, standing charge or reading excludes that offer. Run at most every 15 minutes."
+      },
+      "titleFormatted": {
+        "en": "Replay [[days]] UK days ending [[ending]] days ago"
+      },
+      "args": [
+        {
+          "type": "number",
+          "name": "days",
+          "title": {
+            "en": "Number of UK days"
+          },
+          "min": 1,
+          "max": 31,
+          "step": 1,
+          "placeholder": {
+            "en": "7"
+          }
+        },
+        {
+          "type": "number",
+          "name": "ending",
+          "title": {
+            "en": "End date in days ago"
+          },
+          "min": 1,
+          "max": 7,
+          "step": 1,
+          "placeholder": {
+            "en": "2"
+          }
+        }
+      ],
+      "tokens": [
+        {
+          "type": "string",
+          "name": "best",
+          "title": {
+            "en": "Lowest complete estimate"
+          }
+        },
+        {
+          "type": "string",
+          "name": "saving",
+          "title": {
+            "en": "Estimated saving in pounds"
+          }
+        },
+        {
+          "type": "number",
+          "name": "usage",
+          "title": {
+            "en": "Usage coverage (%)"
+          }
+        },
+        {
+          "type": "number",
+          "name": "prices",
+          "title": {
+            "en": "Account unit price coverage (%)"
+          }
+        }
+      ]
+    },
+    {
       "id": "price_coverage_status",
       "title": {
         "en": "Check price coverage"

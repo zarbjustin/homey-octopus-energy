@@ -57,6 +57,7 @@ module.exports = {
     };
     return {
       name: device.getName(),
+      replay: selectedDriver === 'electricity' ? device.getTariffReplay?.() : null,
       energyDay: selectedDriver === 'electricity' ? device.getEnergyDay?.() ?? false : null,
       tariff: typeof device.getTariffStatus === 'function' ? device.getTariffStatus() : [],
       freshness,

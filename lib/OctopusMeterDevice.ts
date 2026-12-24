@@ -44,6 +44,7 @@ import {
   tzOffsetMs as tzOffset,
   nextLocalDeadline,
 } from './timezone';
+import { replayTariffs } from './reporting/tariffReplay';
 import { latestEnergyDay } from './reporting/dailyReplay';
 import { redactSecrets, maskAccount as maskAccountId } from './redact';
 import { DeviceScheduler } from './DeviceScheduler';
@@ -307,6 +308,8 @@ export class OctopusMeterDevice extends Homey.Device {
 
   protected buildClients(): void {
     this.energyDay = undefined;
+    this.replay = undefined;
+    this.nextReplay = 0;
     this.lastBillingRefresh = 0;
     const { apiKey, accountNumber } = this.store();
     if (this.client) this.refreshGeneration += 1; // Fence a refresh still using the previous credentials.
@@ -2779,6 +2782,55 @@ export class OctopusMeterDevice extends Homey.Device {
   }
 
   // --- Reporting -----------------------------------------------------------
+
+  private replay?: { tariff: string; report: Awaited<ReturnType<typeof replayTariffs>> };
+  private nextReplay = 0;
+  private replayBusy = false;
+
+  getTariffReplay() {
+    const saved = this.replay;
+    return saved && saved.tariff === this.store().tariffCode && saved.report.incVat === this.vatInc() ? saved.report : null;
+  }
+
+  async runTariffReplay(days: number, ending: number) {
+    const s = this.store();
+    const { client } = this;
+    const incVat = this.vatInc();
+    if (s.fuel !== 'electricity' || s.isExport || !s.tariffCode) throw new Error('Choose an electricity import meter.');
+    if (this.replayBusy || Date.now() < this.nextReplay) throw new Error('Wait at least 15 minutes between tariff replays.');
+    this.replayBusy = true;
+    this.nextReplay = Date.now() + 15 * 60000;
+    this.replay = undefined;
+    const { tariffCode } = s;
+    const check = () => {
+      this.assertCurrentClient(client);
+      if (tariffCode !== this.store().tariffCode || incVat !== this.vatInc()) throw new SupersededAccountRequestError();
+    };
+    try {
+      const report = await replayTariffs(client, {
+        now: new Date(),
+        days,
+        ending,
+        tariff: tariffCode,
+        incVat,
+        account: s.accountNumber,
+        mpan: s.mpxn,
+        serial: s.serial,
+        check,
+        isNight: (iso) => this.isNightTime(iso, 'Europe/London'),
+      });
+      check();
+      this.replay = { tariff: tariffCode, report };
+      return {
+        best: report.best || 'No complete comparison',
+        saving: report.saving?.toFixed(2) ?? 'Unavailable',
+        usage: report.results[0].usageCoverage,
+        prices: report.results[0].priceCoverage,
+      };
+    } finally {
+      this.replayBusy = false;
+    }
+  }
 
   /**
    * Compare the current tariff against a few candidate Octopus products using
