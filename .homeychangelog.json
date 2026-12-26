@@ -139,5 +139,8 @@
   },
   "1.0.46": {
     "en": "Check that prices cover your Flow’s deadline and get optional alerts when coverage is lost or restored. Compare tariffs by day, explore flexible loads and solar estimates, and see upcoming energy events. Includes clearer gas tracking, more reliable meter totals and better checks for Intelligent Go charging controls."
+  },
+  "1.0.47": {
+    "en": "The settings page now shows the Zarb Limited logo beside the Octopus Energy title, with light and dark versions and room for larger text on small screens."
   }
 }
