@@ -142,5 +142,8 @@
   },
   "1.0.47": {
     "en": "The settings page now shows the Zarb Limited logo beside the Octopus Energy title, with light and dark versions and room for larger text on small screens."
+  },
+  "1.0.48": {
+    "en": "Power Up and Happy Hour Flows now distinguish offers from confirmed participation. Standard Octopus Go reports show day and night costs separately and flag late readings. Explore half-hour costs, compare Go with Agile, track appliance cycles and save one-off plans that avoid joined Power Downs. The settings page also has a new Zarb Limited wordmark."
   }
 }
