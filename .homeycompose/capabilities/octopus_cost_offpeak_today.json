@@ -1,8 +1,8 @@
 {
   "type": "number",
   "title": {
-    "en": "Off-peak cost today",
-    "nl": "Daltariefkosten vandaag"
+    "en": "Cost today outside 16:00–19:00",
+    "nl": "Kosten buiten 16:00–19:00"
   },
   "units": {
     "en": "£"

@@ -39,6 +39,11 @@
     .plan p, .health p { margin: 5px 0; }
     details summary { cursor: pointer; padding: 5px 0; }
     details summary:focus-visible { outline: 2px solid var(--homey-text-color, #222); outline-offset: 2px; }
+    .intervals { overflow: auto; max-height: 236px; font-variant-numeric: tabular-nums; }
+    .intervals table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    .intervals th, .intervals td { padding: 5px 2px; text-align: right; border-bottom: 1px solid var(--homey-line-color, #ddd); }
+    .intervals th:first-child { text-align: left; }
+    .intervals thead { position: sticky; top: 0; background: var(--homey-background-color, Canvas); }
     .plan ul, .health ul { padding-left: 18px; margin: 4px 0; }
     .plan li, .health li { margin-bottom: 5px; }
     .plan .muted { color: var(--homey-text-color-light, #666); }
@@ -112,7 +117,7 @@
       const b = l.state === 'current' && reason !== 'rate-limited' ? badge('Live · ' + ageText(l.readAt), 'b-current') : badge('Stale · ' + ageText(l.readAt), 'b-stale');
       const dir = l.exportW > 0 ? ('Export ' + n(l.exportW, 0) + ' W') : ('Import ' + n(l.importW, 0) + ' W');
       return '<div class="live" role="status"><span class="k">Live power</span> <span class="v">' + esc(dir) + '</span>' + b
-        + '<div class="muted">Net-derived from Home Mini</div>' + note + '</div>';
+        + '<div class="muted">Net-derived from Home Mini · sampled ' + (l.readAt ? esc(ukClock(l.readAt)) : 'unknown') + '</div>' + note + '</div>';
     }
     function dispatchHtml(d) {
       const disp = d && d.dispatch;
@@ -239,6 +244,16 @@
         + ' · Direct Debit · VAT ' + (report.incVat ? 'included' : 'excluded') + ' · UK dates</div>'
         + '<div>' + (report.best ? 'Lowest complete estimate · ' + esc(report.best) + ' · saving £' + report.saving.toFixed(2)
           : 'No complete comparison') + '</div><small>Historical estimates only. Check eligibility with Octopus. Read ' + esc(new Date(report.observed).toLocaleString('en-GB', {timeZone:'Europe/London', dateStyle:'medium', timeStyle:'short'})) + '</small>';
+      if (report.matched?.length) {
+        html += '<details id="matched"><summary id="matched-toggle">Standard Go vs Agile · same consumption</summary>';
+        for (const row of report.matched) {
+          html += '<p>' + esc(row.date) + ' · ' + n(row.measured,0) + '/' + n(row.slots,0) + ' readings<br>Account ' + cash(row.account)
+            + ' · Go ' + cash(row.go) + ' · Agile ' + cash(row.agile) + '<br>'
+            + (row.savingOnGo === null ? 'Incomplete comparison' : row.savingOnGo === 0 ? 'Same cost'
+              : (row.savingOnGo > 0 ? 'Go' : 'Agile') + ' cheaper by ' + cash(Math.abs(row.savingOnGo))) + '</p>';
+        }
+        html += '</details>';
+      }
       for (const r of report.results) {
         const id = 'offer-' + r.name;
         html += '<details id="' + esc(id) + '"' + (document.getElementById(id)?.open ? ' open' : '') + '><summary>'
@@ -252,6 +267,69 @@
       }
       return html + '</details>';
     }
+    function ukClock(value) {
+      return new Date(value).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+    }
+    function goHtml(g) {
+      if (!g) return '';
+      let html = '<section class="health"><strong>Octopus Go · 00:30–05:30 UK</strong>';
+      html += '<p>' + esc(g.due) + ' · ' + esc(g.status) + '</p>';
+      if (g.night_date) html += '<p>Latest night · ' + esc(g.night_date) + '<br><strong>' + esc(g.night_usage) + ' · ' + esc(g.night_cost) + '</strong></p>';
+      if (g.day_date) html += '<div>Full day · ' + esc(g.day_date) + '<br>Night ' + esc(g.low_usage) + ' · ' + esc(g.low_cost)
+        + '<br>Day ' + esc(g.day_usage) + ' · ' + esc(g.day_cost) + '<br>Night share ' + esc(g.night_share) + '</div>';
+      return html + '<small>Estimate · ' + esc(g.basis) + '</small></section>';
+    }
+    function intervalsHtml(day, key) {
+      if (!day || !day.intervals?.length) return '';
+      const rows = day.intervals.map(r => '<tr><th scope="row">' + esc(ukClock(r.start)) + '</th>'
+        + (r.reason ? '<td colspan="3">' + esc(r.reason) + '</td>'
+          : '<td>' + n(r.kWh,3) + '</td><td>' + n(r.rate,2) + '</td><td>' + n(r.pence,2) + '</td>') + '</tr>');
+      return '<details class="health" id="' + key + '"><summary id="' + key + '-toggle">Half-hour costs · ' + esc(day.date)
+        + (day.stale ? ' · Stale' : '') + '</summary><small>UK time · energy only · estimates before rounding</small>'
+        + '<div class="intervals" tabindex="0" role="region" aria-label="Half-hour cost estimates"><table><thead><tr><th>Start</th><th>kWh</th>'
+        + '<th>p/kWh</th><th>Cost p</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></details>';
+    }
+    function extraHtml(d) {
+      let html = goHtml(d.goCosts) + intervalsHtml(d.energyDay, 'priced-day');
+      if (d.recentDay && d.recentDay.date !== d.energyDay?.date) html += intervalsHtml(d.recentDay, 'recent-day');
+      if (d.weightedCarbon != null) html += '<div class="health">Consumption-weighted carbon forecast · ' + n(d.weightedCarbon,1) + ' gCO₂/kWh · estimate for ' + esc(d.energyDay.date) + '</div>';
+      if (d.cycles?.length) {
+        html += '<details class="health" id="cycles"><summary id="cycles-toggle">Appliance costs · ' + d.cycles.length + '</summary>';
+        for (const c of d.cycles) html += '<p><strong>' + esc(c.appliance) + '</strong> · ' + (c.complete ? 'Finished' : 'Tracking')
+          + '<br>' + n(c.usage,3) + ' kWh · ' + n(c.pence,2) + 'p · ' + esc(c.sampled.slice(0,10)) + ' ' + esc(ukClock(c.sampled))
+          + (Number.isFinite(c.plannedPence) ? '<br>Plan at start · ' + n(c.plannedPence,2) + 'p' : '')
+          + (Number.isFinite(c.difference) ? ' · difference ' + (c.difference > 0 ? '+' : '') + n(c.difference,2) + 'p' : '')
+          + '<br><small>' + esc(c.basis) + '</small></p>';
+        html += '</details>';
+      }
+      if (d.rewards || d.balanceHistory?.length) {
+        html += '<details class="health" id="rewards"><summary id="rewards-toggle">Rewards and balance history</summary>';
+        const r = d.rewards;
+        if (r?.happy && Number.isInteger(r.tokens)) html += '<p>Happy Hour tokens · ' + n(r.tokens,0) + (r.happy.stale ? ' · Stale' : '') + '</p>';
+        for (const [key,title] of [['saving','Power Down'],['free','Power Up'],['happy','Happy Hour']]) {
+          const feed = r?.[key];
+          if (!feed) continue;
+          for (const item of feed.events.slice(0,6)) {
+            const joined = key === 'happy' ? 'Booked' : 'Joined';
+            const status = feed.stale ? 'Stale' : !feed.confirmed || item.joined === null ? 'Unknown' : item.joined ? joined : 'Offer only';
+            html += '<p>' + title + ' · ' + status + '<br>' + esc(new Date(item.start).toLocaleDateString('en-GB',{timeZone:'Europe/London'}))
+              + ' · ' + esc(ukClock(item.start)) + '–' + esc(ukClock(item.end)) + '</p>';
+          }
+        }
+        if (r?.history?.length) {
+          html += '<p><strong>Recent joined events</strong>' + (r.saving?.stale ? ' · Stale' : '') + '</p>';
+          const kinds = { TURN_UP: 'Power Up', TURN_DOWN: 'Power Down', WEEKEND_HAPPY_HOUR: 'Happy Hour' };
+          for (const row of r.history) {
+            html += '<div>' + esc(new Date(row.start).toLocaleDateString('en-GB',{timeZone:'Europe/London'})) + ' · ' + esc(kinds[row.type])
+              + ' · ' + (Number.isFinite(row.points) ? n(row.points,0) + ' pts' : 'Award unknown') + '</div>';
+          }
+        }
+        html += '<small>Check participation and reward terms with Octopus.</small>';
+        for (const b of d.balanceHistory || []) html += '<div>' + esc(b.date) + ' · £' + n(b.balance,2) + '</div>';
+        html += '</details>';
+      }
+      return html;
+    }
     function energyHtml(day) {
       if (day === false) return '<section class="health">UK Energy · Waiting for a complete day in this billing period.</section>';
       if (!day) return '';
@@ -264,6 +342,8 @@
     }
     function render(d) {
       const el = document.getElementById('content');
+      const expanded = Array.from(el.querySelectorAll('details[open]'), item => item.id);
+      const offsets = Array.from(el.querySelectorAll('.intervals'), block => [block.parentNode.id, block.scrollTop]);
       const planOpen = document.getElementById('plan-periods')?.open;
       const healthOpen = document.getElementById('data-health')?.open;
       const focusId = document.activeElement?.id;
@@ -281,9 +361,17 @@
         + (d.tariff && d.tariff.length ? '<section class="health"><strong>' + esc(d.tariff[0])
           + '</strong><div>' + d.tariff.slice(1).map(esc).join('<br>') + '</div></section>' : '')
         + replayHtml(d.replay, document.getElementById('replay')?.open)
-        + energyHtml(d.energyDay) + breakdownHtml(d) + liveHtml(d) + dispatchHtml(d) + effectiveHtml(d)
+        + energyHtml(d.energyDay) + extraHtml(d) + breakdownHtml(d) + liveHtml(d) + dispatchHtml(d) + effectiveHtml(d)
         + planHtml(d, planOpen) + healthHtml(d, healthOpen);
-      if (focusId === 'replay-toggle' || focusId === 'plan-periods-toggle' || focusId === 'data-health-toggle') document.getElementById(focusId)?.focus();
+      for (const id of expanded) {
+        const section = document.getElementById(id);
+        if (section) section.open = true;
+      }
+      for (const [id,top] of offsets) {
+        const block = document.getElementById(id)?.querySelector('.intervals');
+        if (block) block.scrollTop = top;
+      }
+      if (focusId?.endsWith('-toggle')) document.getElementById(focusId)?.focus({preventScroll:true});
     }
     function onHomeyReady(Homey) {
       document.getElementById('content').addEventListener('toggle', function () { Homey.setHeight(document.body.scrollHeight); }, true);

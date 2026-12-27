@@ -332,10 +332,10 @@
       {
         "id": "free_electricity_announced",
         "title": {
-          "en": "A Free Electricity (Power Up) session was announced"
+          "en": "A Power Up offer was announced"
         },
         "hint": {
-          "en": "Triggers once when a new Octopus Power Up free-electricity session appears for your account."
+          "en": "An invitation does not confirm participation or a reward."
         },
         "tokens": [
           {
@@ -363,19 +363,19 @@
       {
         "id": "free_electricity_ended",
         "title": {
-          "en": "A Free Electricity (Power Up) session ended"
+          "en": "A joined Power Up ended"
         },
         "hint": {
-          "en": "Triggers when an Octopus Power Up free-electricity session finishes."
+          "en": "Only for a joined Power Up. Check the invitation for reward terms. The household tariff still applies."
         }
       },
       {
         "id": "free_electricity_started",
         "title": {
-          "en": "A Free Electricity (Power Up) session started"
+          "en": "A joined Power Up started"
         },
         "hint": {
-          "en": "Triggers when an Octopus Power Up free-electricity session begins."
+          "en": "Only for a joined Power Up. Check the invitation for reward terms. The household tariff still applies."
         },
         "tokens": [
           {
@@ -393,13 +393,123 @@
       {
         "id": "free_electricity_starting_soon",
         "title": {
-          "en": "A Free Electricity (Power Up) session is starting soon"
+          "en": "A joined Power Up is starting soon"
         },
         "titleFormatted": {
           "en": "A Power Up session starts within [[lead]] minutes"
         },
         "hint": {
-          "en": "Triggers when an Octopus Power Up free-electricity session is due to start within the lead time you set — pre-load appliances to use the free power."
+          "en": "Only for a joined Power Up. Check the invitation for reward terms. The household tariff still applies."
+        },
+        "args": [
+          {
+            "type": "number",
+            "name": "lead",
+            "min": 5,
+            "max": 240,
+            "step": 5,
+            "placeholder": {
+              "en": "30"
+            },
+            "title": {
+              "en": "Lead time (minutes)"
+            }
+          }
+        ],
+        "tokens": [
+          {
+            "name": "start",
+            "type": "string",
+            "title": {
+              "en": "Start"
+            },
+            "example": {
+              "en": "Sun 13:00"
+            }
+          },
+          {
+            "name": "end",
+            "type": "string",
+            "title": {
+              "en": "End"
+            },
+            "example": {
+              "en": "Sun 14:00"
+            }
+          }
+        ]
+      },
+      {
+        "id": "happy_hour_announced",
+        "title": {
+          "en": "A Happy Hour offer was announced"
+        },
+        "hint": {
+          "en": "Book through Octopus. An offer does not confirm a booking."
+        },
+        "tokens": [
+          {
+            "name": "start",
+            "type": "string",
+            "title": {
+              "en": "Start"
+            },
+            "example": {
+              "en": "Sun 13:00"
+            }
+          },
+          {
+            "name": "end",
+            "type": "string",
+            "title": {
+              "en": "End"
+            },
+            "example": {
+              "en": "Sun 14:00"
+            }
+          }
+        ]
+      },
+      {
+        "id": "happy_hour_ended",
+        "title": {
+          "en": "A booked Happy Hour ended"
+        },
+        "hint": {
+          "en": "Only for a booked Octopus Happy Hour. Check the booking for applicable limits."
+        }
+      },
+      {
+        "id": "happy_hour_started",
+        "title": {
+          "en": "A booked Happy Hour started"
+        },
+        "hint": {
+          "en": "Only for a booked Octopus Happy Hour. Check the booking for applicable limits."
+        },
+        "tokens": [
+          {
+            "name": "end",
+            "type": "string",
+            "title": {
+              "en": "Ends"
+            },
+            "example": {
+              "en": "Sun 14:00"
+            }
+          }
+        ]
+      },
+      {
+        "id": "happy_hour_starting_soon",
+        "title": {
+          "en": "A booked Happy Hour is starting soon"
+        },
+        "titleFormatted": {
+          "en": "A booked Happy Hour starts within [[lead]] minutes"
+        },
+        "hint": {
+          "en": "Only for a booked Octopus Happy Hour. Check the booking for applicable limits."
         },
         "args": [
           {
@@ -1700,6 +1810,270 @@
         ]
       },
       {
+        "id": "programme_started",
+        "title": {
+          "en": "An appliance programme window started"
+        },
+        "hint": {
+          "en": "One-shot advice for a constant load. Requires fresh prices and Power Down data. Excludes joined Power Downs and any interval above the cap. No equipment control. Use the programme tag to select a name."
+        },
+        "tokens": [
+          {
+            "type": "string",
+            "name": "programme",
+            "title": {
+              "en": "Programme"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "available",
+            "title": {
+              "en": "Suitable window available"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "active",
+            "title": {
+              "en": "In selected window"
+            }
+          },
+          {
+            "type": "string",
+            "name": "start",
+            "title": {
+              "en": "Cheapest start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "end",
+            "title": {
+              "en": "Finish (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "first",
+            "title": {
+              "en": "Earliest eligible start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "deadline",
+            "title": {
+              "en": "Deadline (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "cost",
+            "title": {
+              "en": "Estimated cost (p)"
+            }
+          },
+          {
+            "type": "number",
+            "name": "minutes",
+            "title": {
+              "en": "Minutes to start (-1 when unavailable)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "reason",
+            "title": {
+              "en": "Explanation"
+            }
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          }
+        ]
+      },
+      {
+        "id": "programme_changed",
+        "title": {
+          "en": "An appliance programme recommendation changed"
+        },
+        "hint": {
+          "en": "One-shot advice for a constant load. Requires fresh prices and Power Down data. Excludes joined Power Downs and any interval above the cap. No equipment control. Use the programme tag to select a name."
+        },
+        "tokens": [
+          {
+            "type": "string",
+            "name": "programme",
+            "title": {
+              "en": "Programme"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "available",
+            "title": {
+              "en": "Suitable window available"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "active",
+            "title": {
+              "en": "In selected window"
+            }
+          },
+          {
+            "type": "string",
+            "name": "start",
+            "title": {
+              "en": "Cheapest start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "end",
+            "title": {
+              "en": "Finish (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "first",
+            "title": {
+              "en": "Earliest eligible start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "deadline",
+            "title": {
+              "en": "Deadline (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "cost",
+            "title": {
+              "en": "Estimated cost (p)"
+            }
+          },
+          {
+            "type": "number",
+            "name": "minutes",
+            "title": {
+              "en": "Minutes to start (-1 when unavailable)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "reason",
+            "title": {
+              "en": "Explanation"
+            }
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          }
+        ]
+      },
+      {
+        "id": "programme_cheaper",
+        "title": {
+          "en": "An appliance programme became cheaper"
+        },
+        "hint": {
+          "en": "One-shot advice for a constant load. Requires fresh prices and Power Down data. Excludes joined Power Downs and any interval above the cap. No equipment control. Use the programme tag to select a name."
+        },
+        "tokens": [
+          {
+            "type": "string",
+            "name": "programme",
+            "title": {
+              "en": "Programme"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "available",
+            "title": {
+              "en": "Suitable window available"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "active",
+            "title": {
+              "en": "In selected window"
+            }
+          },
+          {
+            "type": "string",
+            "name": "start",
+            "title": {
+              "en": "Cheapest start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "end",
+            "title": {
+              "en": "Finish (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "first",
+            "title": {
+              "en": "Earliest eligible start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "deadline",
+            "title": {
+              "en": "Deadline (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "cost",
+            "title": {
+              "en": "Estimated cost (p)"
+            }
+          },
+          {
+            "type": "number",
+            "name": "minutes",
+            "title": {
+              "en": "Minutes to start (-1 when unavailable)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "reason",
+            "title": {
+              "en": "Explanation"
+            }
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          }
+        ]
+      },
+      {
         "id": "export_rate_changed",
         "title": {
           "en": "The export rate changed"
@@ -1969,10 +2343,10 @@
       {
         "id": "free_electricity_active",
         "title": {
-          "en": "A Free Electricity (Power Up) session !{{is|is not}} active"
+          "en": "A joined Power Up !{{is|is not}} active"
         },
         "hint": {
-          "en": "Whether an Octopus Power Up free-electricity session is running right now."
+          "en": "Requires current confirmation on a single account. For multiple accounts, use the meter-specific Octoplus condition. A Power Up rewards qualifying extra consumption."
         }
       },
       {
@@ -3126,6 +3500,152 @@
             },
             "title": {
               "en": "Within (minutes)"
+            }
+          }
+        ]
+      },
+      {
+        "id": "octoplus_active",
+        "title": {
+          "en": "A confirmed Octoplus event !{{is|is not}} active"
+        },
+        "hint": {
+          "en": "Requires fresh participation data for the selected meter’s account. An invitation alone is insufficient."
+        },
+        "titleFormatted": {
+          "en": "Confirmed [[kind]] !{{is|is not}} active"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "name": "kind",
+            "type": "dropdown",
+            "title": {
+              "en": "Octoplus event"
+            },
+            "values": [
+              {
+                "id": "saving",
+                "label": {
+                  "en": "Power Down"
+                }
+              },
+              {
+                "id": "free",
+                "label": {
+                  "en": "Power Up"
+                }
+              },
+              {
+                "id": "happy",
+                "label": {
+                  "en": "Booked Happy Hour"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "programme_available",
+        "title": {
+          "en": "An appliance programme !{{can|cannot}} finish on time"
+        },
+        "hint": {
+          "en": "One-shot advice for a constant load. Requires fresh prices and Power Down data. Excludes joined Power Downs and any interval above the cap. No equipment control."
+        },
+        "titleFormatted": {
+          "en": "[[name]] !{{can|cannot}} finish before its deadline"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "name": "name",
+            "type": "text",
+            "title": {
+              "en": "Appliance or programme name"
+            },
+            "placeholder": {
+              "en": "Dishwasher"
+            }
+          }
+        ]
+      },
+      {
+        "id": "programme_active",
+        "title": {
+          "en": "A selected programme window !{{is|is not}} active"
+        },
+        "hint": {
+          "en": "One-shot advice for a constant load. Requires fresh prices and Power Down data. Excludes joined Power Downs and any interval above the cap. No equipment control. The window may have begun earlier."
+        },
+        "titleFormatted": {
+          "en": "The selected window for [[name]] !{{is|is not}} active"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "name": "name",
+            "type": "text",
+            "title": {
+              "en": "Appliance or programme name"
+            },
+            "placeholder": {
+              "en": "Dishwasher"
+            }
+          }
+        ]
+      },
+      {
+        "id": "programme_now_below",
+        "title": {
+          "en": "Running now !{{costs|does not cost}} less than"
+        },
+        "hint": {
+          "en": "Cost comparison only. Check the selected programme window independently."
+        },
+        "titleFormatted": {
+          "en": "Running [[name]] now !{{costs|does not cost}} less than [[pence]] p"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "name": "name",
+            "type": "text",
+            "title": {
+              "en": "Appliance or programme name"
+            },
+            "placeholder": {
+              "en": "Dishwasher"
+            }
+          },
+          {
+            "name": "pence",
+            "type": "number",
+            "min": -100000,
+            "max": 100000,
+            "step": 0.01,
+            "title": {
+              "en": "Cost in pence"
+            },
+            "placeholder": {
+              "en": "50"
             }
           }
         ]
@@ -5411,6 +5931,546 @@
         ]
       },
       {
+        "id": "go_cost_report",
+        "title": {
+          "en": "Get standard Go cost report"
+        },
+        "hint": {
+          "en": "Latest complete night and full UK day may differ. Check dates and readiness. Energy only, excluding standing charges."
+        },
+        "tokens": [
+          {
+            "type": "boolean",
+            "name": "ready",
+            "title": {
+              "en": "Latest night complete and current"
+            }
+          },
+          {
+            "type": "string",
+            "name": "status",
+            "title": {
+              "en": "Report status"
+            }
+          },
+          {
+            "type": "string",
+            "name": "due",
+            "title": {
+              "en": "Most recent night due"
+            }
+          },
+          {
+            "type": "string",
+            "name": "night_date",
+            "title": {
+              "en": "Latest complete night"
+            }
+          },
+          {
+            "type": "string",
+            "name": "night_usage",
+            "title": {
+              "en": "Night usage (kWh)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "night_cost",
+            "title": {
+              "en": "Night cost (p)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "day_date",
+            "title": {
+              "en": "Latest complete UK day"
+            }
+          },
+          {
+            "type": "string",
+            "name": "low_usage",
+            "title": {
+              "en": "Off-peak usage (full day)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "low_cost",
+            "title": {
+              "en": "Off-peak cost (full day)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "day_usage",
+            "title": {
+              "en": "Day rate usage (full day)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "day_cost",
+            "title": {
+              "en": "Day rate cost (full day)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "night_share",
+            "title": {
+              "en": "Off-peak share of kWh (full day)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "basis",
+            "title": {
+              "en": "Price basis"
+            }
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          }
+        ]
+      },
+      {
+        "id": "record_appliance",
+        "title": {
+          "en": "Record appliance energy"
+        },
+        "hint": {
+          "en": "Use cumulative kWh. Start replaces the previous cycle for this name. Send updates at rate boundaries for accuracy. Cost assumes uniform use between samples."
+        },
+        "titleFormatted": {
+          "en": "[[action]] for [[name]] at [[reading]] kWh sampled [[at]]"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "name": "name",
+            "type": "text",
+            "title": {
+              "en": "Appliance or programme name"
+            },
+            "placeholder": {
+              "en": "Dishwasher"
+            }
+          },
+          {
+            "name": "action",
+            "type": "dropdown",
+            "title": {
+              "en": "Cycle action"
+            },
+            "values": [
+              {
+                "id": "start",
+                "label": {
+                  "en": "Start new cycle"
+                }
+              },
+              {
+                "id": "update",
+                "label": {
+                  "en": "Update"
+                }
+              },
+              {
+                "id": "finish",
+                "label": {
+                  "en": "Finish"
+                }
+              }
+            ]
+          },
+          {
+            "name": "reading",
+            "type": "number",
+            "min": 0,
+            "max": 1000000000,
+            "step": 0.00001,
+            "title": {
+              "en": "Cumulative meter (kWh)"
+            },
+            "placeholder": {
+              "en": "100.5"
+            }
+          },
+          {
+            "name": "at",
+            "type": "text",
+            "title": {
+              "en": "Sample time (now or ISO with timezone)"
+            },
+            "placeholder": {
+              "en": "now"
+            }
+          }
+        ],
+        "tokens": [
+          {
+            "type": "string",
+            "name": "appliance",
+            "title": {
+              "en": "Appliance"
+            }
+          },
+          {
+            "type": "string",
+            "name": "since",
+            "title": {
+              "en": "Cycle start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "sampled",
+            "title": {
+              "en": "Last reading (UTC)"
+            }
+          },
+          {
+            "type": "number",
+            "name": "usage",
+            "title": {
+              "en": "Cycle energy (kWh)"
+            }
+          },
+          {
+            "type": "number",
+            "name": "pence",
+            "title": {
+              "en": "Estimated grid cost (p)"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "complete",
+            "title": {
+              "en": "Cycle finished"
+            }
+          },
+          {
+            "type": "string",
+            "name": "basis",
+            "title": {
+              "en": "Estimate basis"
+            }
+          }
+        ]
+      },
+      {
+        "id": "save_programme",
+        "title": {
+          "en": "Save appliance programme"
+        },
+        "hint": {
+          "en": "One-shot advice for a constant load. Requires fresh prices and Power Down data. Excludes joined Power Downs and any interval above the cap. No equipment control. Replaces the same name. Use next Homey-local HH:MM or exact UTC timestamp."
+        },
+        "titleFormatted": {
+          "en": "Save [[name]] for [[duration]] h using [[energy]] kWh by [[by]] at most [[maximum]] p/kWh"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "name": "name",
+            "type": "text",
+            "title": {
+              "en": "Appliance or programme name"
+            },
+            "placeholder": {
+              "en": "Dishwasher"
+            }
+          },
+          {
+            "type": "number",
+            "name": "duration",
+            "min": 0.5,
+            "max": 12,
+            "step": 0.5,
+            "title": {
+              "en": "Hours"
+            },
+            "placeholder": {
+              "en": "2"
+            }
+          },
+          {
+            "type": "number",
+            "name": "energy",
+            "min": 0.01,
+            "max": 500,
+            "step": 0.01,
+            "title": {
+              "en": "Estimated energy (kWh)"
+            },
+            "placeholder": {
+              "en": "2"
+            }
+          },
+          {
+            "type": "text",
+            "name": "by",
+            "title": {
+              "en": "Finish by (HH:MM)"
+            },
+            "placeholder": {
+              "en": "07:00"
+            }
+          },
+          {
+            "name": "maximum",
+            "type": "number",
+            "min": -10000,
+            "max": 10000,
+            "step": 0.01,
+            "title": {
+              "en": "Maximum unit price (p/kWh)"
+            },
+            "placeholder": {
+              "en": "15"
+            }
+          }
+        ],
+        "tokens": [
+          {
+            "type": "string",
+            "name": "programme",
+            "title": {
+              "en": "Programme"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "available",
+            "title": {
+              "en": "Suitable window available"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "active",
+            "title": {
+              "en": "In selected window"
+            }
+          },
+          {
+            "type": "string",
+            "name": "start",
+            "title": {
+              "en": "Cheapest start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "end",
+            "title": {
+              "en": "Finish (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "first",
+            "title": {
+              "en": "Earliest eligible start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "deadline",
+            "title": {
+              "en": "Deadline (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "cost",
+            "title": {
+              "en": "Estimated cost (p)"
+            }
+          },
+          {
+            "type": "number",
+            "name": "minutes",
+            "title": {
+              "en": "Minutes to start (-1 when unavailable)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "reason",
+            "title": {
+              "en": "Explanation"
+            }
+          }
+        ]
+      },
+      {
+        "id": "get_programme",
+        "title": {
+          "en": "Get appliance programme"
+        },
+        "hint": {
+          "en": "One-shot advice for a constant load. Requires fresh prices and Power Down data. Excludes joined Power Downs and any interval above the cap. No equipment control."
+        },
+        "titleFormatted": {
+          "en": "Get advice for [[name]]"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "name": "name",
+            "type": "text",
+            "title": {
+              "en": "Appliance or programme name"
+            },
+            "placeholder": {
+              "en": "Dishwasher"
+            }
+          }
+        ],
+        "tokens": [
+          {
+            "type": "string",
+            "name": "programme",
+            "title": {
+              "en": "Programme"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "available",
+            "title": {
+              "en": "Suitable window available"
+            }
+          },
+          {
+            "type": "boolean",
+            "name": "active",
+            "title": {
+              "en": "In selected window"
+            }
+          },
+          {
+            "type": "string",
+            "name": "start",
+            "title": {
+              "en": "Cheapest start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "end",
+            "title": {
+              "en": "Finish (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "first",
+            "title": {
+              "en": "Earliest eligible start (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "deadline",
+            "title": {
+              "en": "Deadline (UTC)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "cost",
+            "title": {
+              "en": "Estimated cost (p)"
+            }
+          },
+          {
+            "type": "number",
+            "name": "minutes",
+            "title": {
+              "en": "Minutes to start (-1 when unavailable)"
+            }
+          },
+          {
+            "type": "string",
+            "name": "reason",
+            "title": {
+              "en": "Explanation"
+            }
+          }
+        ]
+      },
+      {
+        "id": "remove_appliance",
+        "title": {
+          "en": "Remove saved appliance entry"
+        },
+        "hint": {
+          "en": "Removes only the selected item on this meter. No commands are sent."
+        },
+        "titleFormatted": {
+          "en": "Remove [[kind]] named [[name]]"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=electricity"
+          },
+          {
+            "name": "kind",
+            "type": "dropdown",
+            "title": {
+              "en": "Entry"
+            },
+            "values": [
+              {
+                "id": "cycle",
+                "label": {
+                  "en": "Energy cycle"
+                }
+              },
+              {
+                "id": "plan",
+                "label": {
+                  "en": "Programme"
+                }
+              }
+            ]
+          },
+          {
+            "name": "name",
+            "type": "text",
+            "title": {
+              "en": "Appliance or programme name"
+            },
+            "placeholder": {
+              "en": "Dishwasher"
+            }
+          }
+        ]
+      },
+      {
         "id": "find_peak_export_slot",
         "title": {
           "en": "Find the best time to export"
@@ -6901,8 +7961,8 @@
     "octopus_cost_offpeak_today": {
       "type": "number",
       "title": {
-        "en": "Off-peak cost today",
-        "nl": "Daltariefkosten vandaag"
+        "en": "Cost today outside 16:00–19:00",
+        "nl": "Kosten buiten 16:00–19:00"
       },
       "units": {
         "en": "£"
@@ -6917,8 +7977,8 @@
     "octopus_cost_peak_today": {
       "type": "number",
       "title": {
-        "en": "Peak cost today",
-        "nl": "Piektariefkosten vandaag"
+        "en": "Cost today · 16:00–19:00",
+        "nl": "Kosten vandaag · 16:00–19:00"
       },
       "units": {
         "en": "£"

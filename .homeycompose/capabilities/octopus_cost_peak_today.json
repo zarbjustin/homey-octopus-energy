@@ -1,8 +1,8 @@
 {
   "type": "number",
   "title": {
-    "en": "Peak cost today",
-    "nl": "Piektariefkosten vandaag"
+    "en": "Cost today · 16:00–19:00",
+    "nl": "Kosten vandaag · 16:00–19:00"
   },
   "units": {
     "en": "£"

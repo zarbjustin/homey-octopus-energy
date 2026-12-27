@@ -1,5 +1,9 @@
 {
   "id": "free_electricity_active",
-  "title": { "en": "A Free Electricity (Power Up) session !{{is|is not}} active" },
-  "hint": { "en": "Whether an Octopus Power Up free-electricity session is running right now." }
+  "title": {
+    "en": "A joined Power Up !{{is|is not}} active"
+  },
+  "hint": {
+    "en": "Requires current confirmation on a single account. For multiple accounts, use the meter-specific Octoplus condition. A Power Up rewards qualifying extra consumption."
+  }
 }

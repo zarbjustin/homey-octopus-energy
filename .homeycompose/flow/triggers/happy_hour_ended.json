@@ -1,0 +1,9 @@
+{
+  "id": "happy_hour_ended",
+  "title": {
+    "en": "A booked Happy Hour ended"
+  },
+  "hint": {
+    "en": "Only for a booked Octopus Happy Hour. Check the booking for applicable limits."
+  }
+}

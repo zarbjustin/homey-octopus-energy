@@ -10,7 +10,7 @@
 - Current **unit rate** and **standing charge** for your real tariff (Agile, Go, fixed, variable, Economy 7, …).
 - **Price level** (plunge / cheap / normal / expensive) from thresholds you set.
 - **Usage** and **cost** over the last 24 hours, plus a cumulative meter shown in **Homey Energy**.
-- **Account balance**, Octoplus points, Saving Sessions, Free Electricity (Power Up), and Intelligent dispatches.
+- **Account balance**, Octoplus points, Power Down events, Power Ups, Happy Hours and Intelligent dispatches.
 - Regional **carbon intensity**, renewable generation percentage, and price/carbon-aware charging plans.
 - Agile, price, carbon, export, Energy Optimiser, account summary, and upcoming-price timeline widgets, each showing a **provenance badge** (Current / Stale / Unknown) and clearly labelling app-derived recommendations and forecasts as **estimates**, never settled figures.
 - Opt-in **estimated effective rate** for Intelligent Octopus Go on the summary widget — off by default, clearly labelled an estimate (never a bill or settlement), equal to your household unit rate with EV-device rates shown separately (enable it under Settings).
@@ -49,6 +49,15 @@ configure/start/stop recipes, late battery changes, missing prices and the
 difference between a price cap and the cheapest remaining slot.
 
 ## Using the new Flow cards and widgets in this source candidate
+
+- Use **A confirmed Octoplus event is active** on the intended meter.
+  An invitation can appear before participation is confirmed.
+- **Get standard Go cost report** separates the latest verified night from
+  the latest full day. Use the readiness tag before reporting overnight use.
+  Expand Summary for the half-hour costs and reasons for missing figures.
+- **Record appliance energy** estimates the cost of one cycle from cumulative
+  kWh readings. **Save appliance programme** puts a one-time recommendation
+  in Energy Optimiser. Review the [Flow examples and limits](docs/reviews/home-assistant-sprints-17-21.md).
 
 - On a half-hour tariff, select the same electricity meter and count (1–24)
   in **Electricity Prices** and **Now is one of today’s cheapest half-hours**.

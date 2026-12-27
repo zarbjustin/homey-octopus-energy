@@ -8,7 +8,7 @@ import { ukDay, priceDay } from './dailyReplay';
 
 type Offer = Awaited<ReturnType<OctopusClient['listProducts']>>[number];
 const families = [
-  ['Go', /^GO-\d/], ['Agile', /^AGILE-(?:FLEX-)?\d/],
+  ['Go', /^GO-(?:FIX-)?\d/], ['Agile', /^AGILE-(?:FLEX-)?\d/],
   ['Tracker', /^(?:SILVER|TRACKER)-(?:FLEX-)?\d/], ['Cosy', /^COSY-(?:FLEX-)?\d/],
 ] as const;
 
@@ -127,7 +127,23 @@ export async function replayTariffs(client: OctopusClient, input: ReplayInput) {
   check();
   const eligible = results.filter((r) => r.total !== null).sort((a, b) => a.total! - b.total!);
   const best = baseline.total !== null && eligible.length > 1 ? eligible[0] : null;
+  const go = results.find((r) => r.name === 'Go')!;
+  const agile = results.find((r) => r.name === 'Agile')!;
+  const matched = baseline.rows.map((row, i) => {
+    const a = agile.rows[i];
+    const g = go.rows[i];
+    return {
+      date: row.date,
+      measured: row.measured,
+      slots: row.slots,
+      account: row.total,
+      go: g.total,
+      agile: a.total,
+      savingOnGo: row.total === null || g.total === null || a.total === null ? null : a.total - g.total,
+    };
+  });
   return {
+    matched,
     region,
     incVat,
     results,

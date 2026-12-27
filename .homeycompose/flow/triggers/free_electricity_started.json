@@ -1,8 +1,21 @@
 {
   "id": "free_electricity_started",
-  "title": { "en": "A Free Electricity (Power Up) session started" },
-  "hint": { "en": "Triggers when an Octopus Power Up free-electricity session begins." },
+  "title": {
+    "en": "A joined Power Up started"
+  },
+  "hint": {
+    "en": "Only for a joined Power Up. Check the invitation for reward terms. The household tariff still applies."
+  },
   "tokens": [
-    { "name": "end", "type": "string", "title": { "en": "Ends" }, "example": { "en": "Sun 14:00" } }
+    {
+      "name": "end",
+      "type": "string",
+      "title": {
+        "en": "Ends"
+      },
+      "example": {
+        "en": "Sun 14:00"
+      }
+    }
   ]
 }

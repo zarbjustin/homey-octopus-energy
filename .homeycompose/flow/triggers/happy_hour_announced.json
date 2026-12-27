@@ -1,0 +1,31 @@
+{
+  "id": "happy_hour_announced",
+  "title": {
+    "en": "A Happy Hour offer was announced"
+  },
+  "hint": {
+    "en": "Book through Octopus. An offer does not confirm a booking."
+  },
+  "tokens": [
+    {
+      "name": "start",
+      "type": "string",
+      "title": {
+        "en": "Start"
+      },
+      "example": {
+        "en": "Sun 13:00"
+      }
+    },
+    {
+      "name": "end",
+      "type": "string",
+      "title": {
+        "en": "End"
+      },
+      "example": {
+        "en": "Sun 14:00"
+      }
+    }
+  ]
+}

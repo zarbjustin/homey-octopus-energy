@@ -57,6 +57,12 @@ module.exports = {
     };
     return {
       name: device.getName(),
+      goCosts: selectedDriver === 'electricity' ? device.getGoCosts?.() : null,
+      recentDay: selectedDriver === 'electricity' ? device.getRecentDay?.() : null,
+      cycles: selectedDriver === 'electricity' ? device.getApplianceCosts?.() : null,
+      rewards: device.getRewardsView?.(),
+      balanceHistory: device.getBalanceHistory?.(),
+      weightedCarbon: device.getWeightedCarbon?.(),
       replay: selectedDriver === 'electricity' ? device.getTariffReplay?.() : null,
       energyDay: selectedDriver === 'electricity' ? device.getEnergyDay?.() ?? false : null,
       tariff: typeof device.getTariffStatus === 'function' ? device.getTariffStatus() : [],

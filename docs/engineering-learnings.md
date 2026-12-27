@@ -4,6 +4,25 @@
 
 This document captures durable constraints, root causes, and workflow gotchas that future maintainers and AI agents should reuse.
 
+## Octoplus eligibility, Go costs and appliance estimates
+
+- Only an explicit provider event type can select an event family. Retain
+  deduplication across an upgrade but re-establish participation from the
+  current account snapshot. A booking, a reward rate and credited points
+  answer different questions. Distinguish an early withdrawal from a natural
+  end that disappeared from the feed.
+- A Go night can settle before a complete UK day. Verify the agreement,
+  meter, price boundaries and each reading. Test both UK clock changes.
+  Report the two dates independently. Earlier gaps in a monthly standing
+  charge must not hide verified energy-only costs.
+- Serialise per-meter state updates. Validate and persist a new cumulative
+  sample before acknowledging it. A reset needs an explicit new baseline.
+  Keep submeter estimates separate from household totals.
+- Persist the observed programme transition before attempting a trigger.
+  A completed, withdrawn or missed run must never select a second window
+  without an explicit new plan. Throw on uncertain conditions so an
+  inverted Flow cannot convert missing evidence into permission.
+
 ## Deadline guards, UK settlement days and planning
 
 - A coverage check needs three outcomes. Throw on an unknown result in

@@ -1,6 +1,9 @@
 'use strict';
 
 import Homey from 'homey';
+import type { ProgrammeInput, planTokens } from '../../lib/planning/appliance';
+import type { Sample, cycleTokens } from '../../lib/reporting/applianceCost';
+import type { goReport } from '../../lib/reporting/goCosts';
 import { OctopusMeterDriver } from '../../lib/OctopusMeterDriver';
 import { crossedBelow } from '../../lib/rates';
 import type { compareLoad } from '../../lib/planning/loadAdvice';
@@ -10,6 +13,14 @@ import { CHARGING_PLAN_DECISIONS } from '../../lib/planning/chargingPlan';
 import { estimateBatteryDuration } from '../../lib/planning/batteryDuration';
 
 interface ElectricityDevice extends Homey.Device {
+  isOctoplusActive(kind: string): boolean;
+  getGoCosts(): ReturnType<typeof goReport> | null;
+  recordAppliance(sample: Sample): Promise<ReturnType<typeof cycleTokens>>;
+  saveProgramme(input: ProgrammeInput): Promise<ReturnType<typeof planTokens>>;
+  getProgramme(name: string): ReturnType<typeof planTokens>;
+  removeAppliance(name: string, kind: string): Promise<boolean>;
+  programmeCanRun(name: string, nowOnly: boolean): boolean;
+  runningCostBelow(name: string, pence: number): boolean;
   hasEnoughThresholdTimeBefore(price: number, by: string, duration: number): boolean;
   getChargingPlanStatus(): {
     status: string; selection: string; active: boolean; decision: string;
@@ -126,6 +137,27 @@ module.exports = class ElectricityDriver extends OctopusMeterDriver {
         if (coverage.state === 'unknown') throw new Error(coverage.reason);
         return coverage.state === 'complete';
       });
+    flow.getConditionCard('octoplus_active')
+      .registerRunListener(async (args: Args<{ kind: string }>) => args.device.isOctoplusActive(args.kind));
+    flow.getActionCard('go_cost_report').registerRunListener(async (args: Args<object>) => {
+      const value = args.device.getGoCosts();
+      if (!value) throw new Error('Waiting for standard Go tariff history.');
+      return value;
+    });
+    flow.getActionCard('record_appliance')
+      .registerRunListener(async (args: Args<Sample>) => args.device.recordAppliance(args));
+    flow.getActionCard('save_programme')
+      .registerRunListener(async (args: Args<ProgrammeInput>) => args.device.saveProgramme(args));
+    flow.getActionCard('get_programme')
+      .registerRunListener(async (args: Args<{ name: string }>) => args.device.getProgramme(args.name));
+    flow.getActionCard('remove_appliance')
+      .registerRunListener(async (args: Args<{ name: string; kind: string }>) => args.device.removeAppliance(args.name, args.kind));
+    flow.getConditionCard('programme_available')
+      .registerRunListener(async (args: Args<{ name: string }>) => args.device.programmeCanRun(args.name, false));
+    flow.getConditionCard('programme_active')
+      .registerRunListener(async (args: Args<{ name: string }>) => args.device.programmeCanRun(args.name, true));
+    flow.getConditionCard('programme_now_below')
+      .registerRunListener(async (args: Args<{ name: string; pence: number }>) => args.device.runningCostBelow(args.name, args.pence));
     flow.getActionCard('replay_tariffs')
       .registerRunListener(async (args: Args<{ days: number; ending: number }>) => args.device.runTariffReplay(args.days, args.ending));
     flow.getActionCard('price_coverage_status')

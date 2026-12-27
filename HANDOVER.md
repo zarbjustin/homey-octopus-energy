@@ -1,6 +1,6 @@
 # Project Handover
 
-Last updated: 24 December 2026
+Last updated 26 December 2026
 
 > **AI/LLM takeover:** start with [`docs/ai-handover.md`](docs/ai-handover.md), then read
 > [`AGENTS.md`](AGENTS.md), [`docs/roadmap-next.md`](docs/roadmap-next.md), and
@@ -9,6 +9,16 @@ Last updated: 24 December 2026
 > in the current takeover or roadmap documents.
 
 ## Current state
+
+- **26 December 2026 — Sprints 17–21, local only.** Branch
+  `feature/octopus-sprints-17-21` builds on the v1.0.47 source tag
+  `e9703e7`. [Implementation notes and acceptance gates](docs/reviews/home-assistant-sprints-17-21.md)
+  cover confirmed Octoplus participation, Go reporting, half-hour replay,
+  cycle estimates and one-shot plans. Node 22.23.4 passed 985 offline
+  tests, build, lint, cached audits and Homey publish validation with
+  the two known warnings. Offline Chromium rendered the three affected
+  widgets across 18 viewport and theme combinations. No release action,
+  version change, production Flow edit, installation or field test.
 
 - **24 December 2026 — Sprints 12–16, local only.** Based on PR #77
   `b66f4bc`. Price coverage cards and alerts (`9ec5125`), UK Energy

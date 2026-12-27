@@ -39,6 +39,7 @@
     #scenarios .choice input { width: auto; }
     #advice::first-line { font-weight: 700; font-size: 13px; }
     #advice { display: block; line-height: 1.5; white-space: pre-line; }
+    .programme { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; padding-block: 8px; border-block-end: 1px solid var(--homey-line-color, #ddd); }
   </style>
 </head>
 <body>
@@ -123,6 +124,23 @@
         + button('4 hours', 'duration', 4, state.duration === 4)
         + '</div>';
     }
+    function programmeHtml(rows) {
+      if (!rows || !rows.length) return '';
+      const uk = (iso) => esc(new Date(iso).toLocaleString('en-GB', {
+        timeZone:'Europe/London', weekday:'short', hour:'2-digit', minute:'2-digit', timeZoneName:'short'
+      }));
+      return '<section class="programmes" aria-label="Saved appliance programmes">' + rows.map(p => {
+        let line = '<div class="programme"><strong>' + esc(p.programme) + '</strong> · ' + esc(p.duration)
+          + ' h · ' + esc(p.energy) + ' kWh<br>By ' + uk(p.deadline) + ' · cap ' + esc(p.maximum) + 'p/kWh';
+        if (p.available) {
+          line += '<div class="window">' + (p.active ? 'Selected window' : 'Starts in ' + esc(p.minutes) + ' min') + ' · ' + esc(p.cost) + '</div>'
+            + '<div>' + uk(p.start) + ' – ' + uk(p.end) + '</div>';
+          if (p.reason && !p.active && p.reason !== 'Scheduled estimate') line += '<div>' + esc(p.reason) + '</div>';
+          if (p.first !== p.start) line += '<div>Earliest within cap · ' + uk(p.first) + '</div>';
+        } else line += '<p>' + esc(p.reason) + '</p>';
+        return line + '<div class="estimate">Estimated grid cost · VAT ' + (p.incVat ? 'included' : 'excluded') + ' · excludes joined Power Downs</div></div>';
+      }).join('') + '</section>';
+    }
     function render(d) {
       var el = document.getElementById('content');
       if (!d || d.error) {
@@ -131,7 +149,7 @@
       }
       var plan = d.plan;
       var html = '<div class="name">' + esc(d.name || 'Energy optimiser') + '</div>';
-      html += freshnessHtml(d) + controlsHtml();
+      html += freshnessHtml(d) + programmeHtml(d.programmes) + controlsHtml();
       if (!plan || !plan.available) {
         html += '<div class="err">Not enough complete published price and carbon forecast data yet.</div>';
       } else {
