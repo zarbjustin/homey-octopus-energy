@@ -388,8 +388,9 @@ export class OctopusClient {
    * Flatten the meters on an account into a simple list, picking each meter
    * point's currently-active agreement (valid_to null, else most recent).
    */
-  async discoverMeters(accountNumber: string): Promise<DiscoveredMeter[]> {
+  async discoverMeters(accountNumber: string, onAccount?: (data: Account) => void): Promise<DiscoveredMeter[]> {
     const account = await this.getAccount(accountNumber);
+    onAccount?.(account);
     const meters: DiscoveredMeter[] = [];
     for (const property of account.properties ?? []) {
       for (const mp of property.electricity_meter_points ?? []) {

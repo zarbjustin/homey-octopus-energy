@@ -1,18 +1,26 @@
 # AI and LLM Handover
 
-Last updated: 24 December 2026. Authoritative current-state entry point. Older
+Last updated 26 December 2026. Authoritative current-state entry point. Older
 candidate/next markers in historical records are not current instructions.
 
-## Sprints 12–16 · Local candidate
+## Sprints 17–21 · Local candidate
 
-Branch `feature/octopus-sprints-12-16` starts at PR #77 merge `b66f4bc`.
-Read the [scope and acceptance notes](reviews/community-sprints-2026-12.md).
-Node 22.23.4 with the committed lockfile passed 932 offline tests, build,
-lint, offline production audit and publish validation with the two expected
-cumulative warnings. Three widget previews used synthetic data. Review the
-branch before any PR. No remote CI, release, version change, Flow edits,
-installation or hardware checks for this candidate. Existing recovery,
-preservation and reporter evidence gaps remain open.
+Branch `feature/octopus-sprints-17-21` starts at v1.0.47 / PR #81
+(`e9703e7`). Read the [changes, Flow recipes and field gates](reviews/home-assistant-sprints-17-21.md).
+All 985 offline tests, lint, both offline audits, build and publish-level
+validation passed on Node 22.23.4 with the two documented energy warnings.
+The 114 existing card IDs, arguments and tags are preserved. Sixteen cards
+were added. Existing Power Up eligibility is deliberately stricter.
+
+Keep v1.0.47 unchanged. The candidate needs review and a separate later
+release decision. No publication, PR, deployment, live provider checks
+or existing Flow changes were part of this local work. Keep the earlier
+preservation, REST recovery and Mini investigations separate.
+
+## Sprints 12–16 · Earlier development record
+
+The [December community review](reviews/community-sprints-2026-12.md)
+covers previous functionality included in the current Git baseline.
 
 ## Sprints 6–11 · Merged in PR #77
 

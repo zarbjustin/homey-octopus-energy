@@ -59,6 +59,7 @@ module.exports = {
       duration,
       within,
       greenness,
+      programmes: device.getProgrammes?.(),
       plan: device.getCostCarbonPlan(duration, within, greenness),
     };
   },

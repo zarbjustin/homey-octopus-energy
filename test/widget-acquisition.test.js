@@ -225,3 +225,64 @@ test('Summary credits only the paired export point on the same meter and never r
   device.clearTariffReports();
   assert.equal(device.getEnergyDay(), null);
 });
+
+test('07:30 Go report shares the verified billing read with Summary and expires when newer usage is empty', async (t) => {
+  const base = Date.parse('2026-12-12T00:00:00Z');
+  const iso = (i) => new Date(base + 1800000 * i).toISOString();
+  t.mock.timers.enable({ apis: ['Date'], now: base + 15 * 1800000 });
+  const { device } = deviceFixture();
+  const meter = {
+    ...device.store(), isExport: false, productCode: 'GO-FIX-26', tariffCode: 'E-1R-GO-FIX-26-A',
+  };
+  const point = {
+    mpan: meter.mpxn,
+    meters: [{ serial_number: meter.serial }],
+    agreements: [{ tariff_code: meter.tariffCode, valid_from: iso(-48), valid_to: null }],
+  };
+  device.store = () => meter;
+  const rate = (from, to, p) => ({
+    valid_from: iso(from), valid_to: iso(to), value_inc_vat: p, value_exc_vat: p / 1.05,
+  });
+  let reads = 0;
+  let records = Array.from({ length: 59 }, (_, i) => ({
+    interval_start: iso(i - 48), interval_end: iso(i - 47), consumption: 0.5,
+  }));
+  device.client = {
+    discoverMeters: async (number, onAccount) => {
+      onAccount?.({ number, properties: [{ electricity_meter_points: [point] }] });
+      return [meter];
+    },
+    standardUnitRates: async () => [rate(-48, -47, 30), rate(-47, -37, 8), rate(-37, 1, 30), rate(1, 11, 8), rate(11, 49, 30)],
+    standingCharges: async () => [rate(-600, 48, 50)],
+    consumption: async () => {
+      reads++; return records;
+    },
+  };
+  device.homey.drivers = { getDriver: (id) => ({ getDevices: () => (id === 'electricity' ? [device] : []) }) };
+  await device.checkTariffChange(true);
+  await device.refreshBillingSummary();
+  const report = device.getGoCosts();
+  assert.equal(report.ready, true);
+  assert.equal(report.night_date, '2026-12-12');
+  assert.equal(report.night_usage, '5.00 kWh');
+  assert.equal(report.night_cost, '40.00p');
+  assert.equal(report.day_date, '2026-12-11');
+  assert.equal(report.day_cost, '570.00p');
+  const summary = await require('../widgets/summary/api').getData({ homey: device.homey, query: { id: 'selected' } });
+  assert.deepEqual(summary.goCosts, report);
+  assert.equal(summary.energyDay.intervals.length, 48);
+  assert.equal(summary.energyDay.total, 660);
+  assert.equal(reads, 1);
+  device.client.standingCharges = async () => [rate(-48, 48, 50)];
+  t.mock.timers.tick(2 * 3600000);
+  await assert.rejects(device.refreshBillingSummary(), /standing-charge coverage/);
+  assert.equal(device.getGoCosts().ready, true);
+  assert.equal(device.getGoCosts().night_cost, '40.00p');
+  records = [];
+  t.mock.timers.tick(2 * 3600000);
+  await device.refreshBillingSummary();
+  assert.equal(device.getGoCosts().ready, false);
+  assert.equal(device.getGoCosts().night_cost, 'Unavailable');
+  assert.equal(device.getEnergyDay(), null);
+  assert.equal(reads, 3);
+});

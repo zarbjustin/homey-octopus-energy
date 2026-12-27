@@ -1,0 +1,21 @@
+{
+  "id": "happy_hour_started",
+  "title": {
+    "en": "A booked Happy Hour started"
+  },
+  "hint": {
+    "en": "Only for a booked Octopus Happy Hour. Check the booking for applicable limits."
+  },
+  "tokens": [
+    {
+      "name": "end",
+      "type": "string",
+      "title": {
+        "en": "Ends"
+      },
+      "example": {
+        "en": "Sun 14:00"
+      }
+    }
+  ]
+}

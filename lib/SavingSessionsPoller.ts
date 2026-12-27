@@ -1,5 +1,6 @@
 'use strict';
 
+import type { RewardEntry } from './octoplus';
 import { AccountPoller } from './AccountPoller';
 import { isBudgetError } from './KrakenBudget';
 import { opaqueKey, opaqueKeyMigrating } from './diagnosticsKey';
@@ -7,6 +8,12 @@ import { redactSecrets } from './redact';
 import { reconcileSessions, SessionLedger, SessionEmission } from './sessionLifecycle';
 
 const SESSION_CARDS = {
+  happy_hour: {
+    announced: 'happy_hour_announced',
+    starting_soon: 'happy_hour_starting_soon',
+    started: 'happy_hour_started',
+    ended: 'happy_hour_ended',
+  },
   saving_session: {
     announced: 'saving_session_announced',
     starting_soon: 'saving_session_starting_soon',
@@ -22,6 +29,8 @@ const SESSION_CARDS = {
 };
 
 interface PollerState extends SessionLedger {
+  happy?: SessionLedger;
+  eligibilityChecked?: boolean;
   feKnown?: string[];
   feStartingSoon?: string[];
   feStarted?: string[];
@@ -39,6 +48,7 @@ interface PollDiagnostics {
   freeElectricityLastError?: string;
   saving?: ReturnType<typeof reconcileSessions>['counts'];
   freeElectricity?: ReturnType<typeof reconcileSessions>['counts'];
+  happyHour?: ReturnType<typeof reconcileSessions>['counts'];
   triggerAttempts?: number;
   history?: { at: string; summary: string }[];
 }
@@ -59,6 +69,7 @@ function describe(result: ReturnType<typeof reconcileSessions>): string {
 }
 
 interface FeedSnapshot {
+  confirmed: boolean;
   observedAt: string;
   events: ReturnType<typeof reconcileSessions>['visible'];
   failed: boolean;
@@ -67,7 +78,7 @@ interface FeedSnapshot {
 /** Account-scoped, persisted at-most-once lifecycle attempts; no historical replay. */
 export class SavingSessionsPoller extends AccountPoller {
 
-  private readonly calendar = new Map<string, { saving: FeedSnapshot; free?: FeedSnapshot }>();
+  private readonly calendar = new Map<string, { saving: FeedSnapshot; free?: FeedSnapshot; happy?: FeedSnapshot; tokens: number | null; history: RewardEntry[] }>();
 
   invalidate(account: string) {
     this.calendar.delete(account);
@@ -77,10 +88,30 @@ export class SavingSessionsPoller extends AccountPoller {
     const entry = this.calendar.get(account);
     const view = (source?: FeedSnapshot) => (source ? {
       observedAt: source.observedAt,
-      stale: source.failed || now - Date.parse(source.observedAt) > this.intervalMs * 2.5,
+      confirmed: source.confirmed,
+      stale: source.failed || now < Date.parse(source.observedAt) || now - Date.parse(source.observedAt) > this.intervalMs * 1.5,
       events: source.events.filter((e) => e.end > now).map((e) => ({ ...e })),
     } : null);
-    return { saving: view(entry?.saving), free: view(entry?.free) };
+    return {
+      history: (entry?.history || []).map((row) => ({ ...row })),
+      saving: view(entry?.saving),
+      free: view(entry?.free),
+      happy: view(entry?.happy),
+      tokens: entry?.tokens ?? null,
+    };
+  }
+
+  // The legacy app card has no meter picker. Never let another account
+  // authorise a load. Reject unknowns in both directions of an inverted card.
+  active(kind: string, selected?: string): boolean {
+    const accounts = this.accounts();
+    const account = selected ?? (accounts.length === 1 ? accounts[0].accountNumber : undefined);
+    if (!account || !accounts.some((a) => a.accountNumber === account)) throw new Error('Choose one Octopus meter.');
+    if (kind !== 'saving' && kind !== 'free' && kind !== 'happy') throw new Error('Unknown event type.');
+    const now = Date.now();
+    const feed = this.getCalendar(account, now)[kind];
+    if (!feed || feed.stale || !feed.confirmed) throw new Error('Current Octoplus participation is unavailable.');
+    return feed.events.some((e) => e.joined === true && e.start <= now && now < e.end);
   }
 
   protected readonly intervalMs = 15 * 60_000;
@@ -92,6 +123,7 @@ export class SavingSessionsPoller extends AccountPoller {
         // eslint-disable-next-line no-await-in-loop
         await this.pollAccount(creds);
       } catch (err) {
+        this.invalidate(creds.accountNumber);
         this.app.error('Session persistence failed; lifecycle attempts suppressed:',
           redactSecrets(err, [creds.apiKey, creds.accountNumber]));
       }
@@ -117,6 +149,7 @@ export class SavingSessionsPoller extends AccountPoller {
       const entry = this.calendar.get(creds.accountNumber);
       if (entry) entry.saving.failed = true;
       if (entry?.free) entry.free.failed = true;
+      if (entry?.happy) entry.happy.failed = true;
       const previous = this.diagnosticFor(creds.accountNumber);
       const message = isBudgetError(err) ? undefined
         : redactSecrets(err, [creds.apiKey, creds.accountNumber]);
@@ -143,12 +176,22 @@ export class SavingSessionsPoller extends AccountPoller {
     const corrupt = (!!stored && !validRoot) || (state !== undefined && (state === null
       || typeof state !== 'object' || Array.isArray(state) || !Array.isArray(state.known)
       || !Array.isArray(state.started) || !Array.isArray(state.ended)));
+    // Older ledgers treated all Power Ups as joined and classified Happy Hours
+    // as Power Downs. Preserve deduplication, discard assumed active evidence.
+    if (state && !state.eligibilityChecked) {
+      for (const records of [state.records, state.feRecords]) {
+        if (Array.isArray(records)) {
+          for (const r of records) if (r && typeof r === 'object') r.activeObserved = false;
+        }
+      }
+    }
     const saving = reconcileSessions(sessions, state, Date.now(), corrupt);
     let free: ReturnType<typeof reconcileSessions> | undefined;
+    const happy = sessionsFree && reconcileSessions(
+      sessionsFree.filter((s) => s.eventType === 'WEEKEND_HAPPY_HOUR'), state?.happy, Date.now(), corrupt,
+    );
     if (sessionsFree) {
-      // Power Ups do not require Saving Session enrollment. The API already
-      // filters regional eligibility; retain the existing ungated lifecycle.
-      free = reconcileSessions(sessionsFree.map((s) => ({ ...s, joined: true })), state ? {
+      free = reconcileSessions(sessionsFree.filter((s) => s.eventType !== 'WEEKEND_HAPPY_HOUR'), state ? {
         records: state.feRecords,
         known: state.feKnown,
         started: state.feStarted,
@@ -160,6 +203,8 @@ export class SavingSessionsPoller extends AccountPoller {
     allState[key] = {
       ...state,
       ...saving.ledger,
+      eligibilityChecked: true,
+      ...(happy ? { happy: happy.ledger } : {}),
       ...(free ? {
         feRecords: free.ledger.records,
         feKnown: free.ledger.known,
@@ -171,14 +216,37 @@ export class SavingSessionsPoller extends AccountPoller {
     };
     // Persist before dispatch: a failed write emits nothing; a failed Flow is never retried.
     this.app.homey.settings.set('saving_sessions_state_v2', allState);
-    const previousFree = this.calendar.get(creds.accountNumber)?.free;
-    this.calendar.set(creds.accountNumber, {
-      saving: { observedAt: at, events: saving.visible, failed: false },
-      free: free ? { observedAt: at, events: free.visible, failed: false }
-        : previousFree && { ...previousFree, failed: true },
+    const previous = this.calendar.get(creds.accountNumber);
+    const meta = client.getOctoplusMeta?.(creds.accountNumber);
+    const snapshot = (result: typeof saving): FeedSnapshot => ({
+      observedAt: meta?.observedAt ?? at,
+      events: result.visible,
+      failed: false,
+      confirmed: (meta?.confirmed ?? result.visible.every((e) => e.joined !== null))
+        && !result.counts.overflow && !result.counts.suppressed,
     });
-    for (const event of saving.emissions) this.emitSession('saving_session', event);
-    for (const event of free?.emissions || []) this.emitSession('free_electricity', event);
+    this.calendar.set(creds.accountNumber, {
+      saving: snapshot(saving),
+      tokens: meta?.tokens ?? null,
+      history: meta?.history ?? [],
+      free: free ? snapshot(free) : previous?.free && { ...previous.free, failed: true },
+      happy: happy ? snapshot(happy) : previous?.happy && { ...previous.happy, failed: true },
+    });
+    const host = this.app as typeof this.app & { onOctoplusRefresh?(account: string): void };
+    try {
+      host.onOctoplusRefresh?.(creds.accountNumber);
+    } catch {
+      this.app.error('Unable to notify programme observers.');
+    }
+    const dispatch = (prefix: keyof typeof SESSION_CARDS, result?: typeof saving) => {
+      if (!result) return 0;
+      const { confirmed } = snapshot(result);
+      const attempts = result.emissions.filter((e) => e.kind === 'announced' || confirmed);
+      for (const event of attempts) this.emitSession(prefix, event);
+      return attempts.length;
+    };
+    const triggerAttempts = dispatch('saving_session', saving) + dispatch('happy_hour', happy)
+      + dispatch('free_electricity', free);
     this.updateDiagnostics(creds.accountNumber, {
       lastAttempt: attemptedAt,
       lastSuccess: at,
@@ -187,11 +255,12 @@ export class SavingSessionsPoller extends AccountPoller {
       freeElectricityLastError,
       saving: saving.counts,
       freeElectricity: free?.counts,
-      triggerAttempts: saving.emissions.length + (free?.emissions.length || 0),
-    }, `Saving · ${describe(saving)}. Power Up · ${free ? describe(free) : 'check failed'}`);
+      happyHour: happy?.counts,
+      triggerAttempts,
+    }, `Saving · ${describe(saving)}. Power Up · ${free ? describe(free) : 'check failed'}. Happy Hour · ${happy ? describe(happy) : 'check failed'}`);
   }
 
-  private emitSession(prefix: 'saving_session' | 'free_electricity', event: SessionEmission): void {
+  private emitSession(prefix: keyof typeof SESSION_CARDS, event: SessionEmission): void {
     const r = event.session;
     const tokens: Record<string, string | number> = {};
     if (event.kind === 'announced' || event.kind === 'starting_soon') {
@@ -199,7 +268,7 @@ export class SavingSessionsPoller extends AccountPoller {
     }
     if (event.kind !== 'ended') {
       tokens.end = this.fmt(new Date(r.end).toISOString());
-      if (prefix === 'saving_session') tokens.reward = r.reward;
+      if (prefix === 'saving_session' && r.reward !== null) tokens.reward = r.reward;
     }
     this.fire(SESSION_CARDS[prefix][event.kind], tokens,
       event.minutesUntil === undefined ? undefined : { minutesUntil: event.minutesUntil });

@@ -34,7 +34,11 @@ function schedule(rates: Rate[], start: number, end: number, inc: boolean) {
   };
 }
 
-export function priceDay(day: ReturnType<typeof ukDay>, input: DayInput) {
+export interface HalfHour {
+  start: number; kWh: number | null; rate: number | null; pence: number | null; reason: string;
+}
+
+export function priceDay(day: ReturnType<typeof ukDay>, input: DayInput, detail?: HalfHour[]) {
   const { start, end, date } = day;
   const slots = (end - start) / SLOT;
   const unit = schedule(input.rates, start, end, input.incVat);
@@ -60,6 +64,17 @@ export function priceDay(day: ReturnType<typeof ukDay>, input: DayInput) {
     const isNight = input.isNight?.(new Date(t).toISOString());
     const p = (isNight ? night : unit)(t, t + SLOT);
     const q = usage.get(t);
+    if (detail) {
+      const missing = usage.has(t) ? 'Invalid or duplicate reading' : 'Reading missing';
+      const issue = q == null ? missing : '';
+      detail.push({
+        start: t,
+        kWh: q ?? null,
+        rate: p,
+        pence: p !== null && q != null ? p * q : null,
+        reason: [issue, p === null ? 'Missing or ambiguous price' : ''].filter(Boolean).join(' · '),
+      });
+    }
     if (p !== null) priced++;
     if (q != null) {
       measured++;
@@ -80,15 +95,19 @@ export function priceDay(day: ReturnType<typeof ukDay>, input: DayInput) {
   };
 }
 
-export function latestEnergyDay(now: Date, from: string, input: DayInput, output?: DayInput) {
+export function latestEnergyDay(now: Date, from: string, input: DayInput, output?: DayInput,
+  eligible?: (start: number, end: number) => boolean) {
   for (let i = 1; i <= 32; i++) {
     const day = ukDay(now, -i);
     if (day.start < Date.parse(from)) break;
-    const cost = priceDay(day, input);
+    if (eligible && !eligible(day.start, day.end)) continue;
+    const intervals: HalfHour[] = [];
+    const cost = priceDay(day, input, intervals);
     if (cost.total !== null) {
       const credit = output ? priceDay(day, output).total : null;
       return {
         ...cost,
+        intervals,
         incVat: input.incVat,
         observed: now.getTime(),
         credit,

@@ -190,7 +190,17 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     return this.liveDemand ? { ...this.liveDemand.diagnostics(), budget: budgetDiagnostics() } : null;
   }
 
-  /** Sanitised dispatch presentation snapshot for widgets (deviceId-free). */
+  /** Recheck saved programmes only on meters belonging to this refreshed account. */
+  onOctoplusRefresh(account: string) {
+    const devices = this.homey.drivers.getDriver('electricity').getDevices();
+    for (const device of devices) {
+      const meter = device as Homey.Device & { observeProgrammes?(): Promise<void> };
+      if (meter.getStoreValue('accountNumber') === account) {
+        meter.observeProgrammes?.().catch(() => this.error('Unable to update programme advice.'));
+      }
+    }
+  }
+
   getSessionCalendar(accountNumber: string) {
     return this.savingSessions?.getCalendar(accountNumber) ?? null;
   }
@@ -537,9 +547,11 @@ module.exports = class OctopusEnergyApp extends Homey.App {
     this.liveDemand?.stopAll();
   }
 
-  /** App-level Saving Session + Power Up (Free Electricity) Flow cards. */
+  /** App-level Power Down, Power Up and Happy Hour Flow cards. */
   private registerSavingSessionCards(): void {
     this.homey.flow.getTriggerCard('saving_session_starting_soon')
+      .registerRunListener(async (args: { lead: number }, state: { minutesUntil: number }) => state.minutesUntil <= args.lead && state.minutesUntil > args.lead - 15);
+    this.homey.flow.getTriggerCard('happy_hour_starting_soon')
       .registerRunListener(async (args: { lead: number }, state: { minutesUntil: number }) => state.minutesUntil <= args.lead && state.minutesUntil > args.lead - 15);
     this.homey.flow.getTriggerCard('free_electricity_starting_soon')
       .registerRunListener(async (args: { lead: number }, state: { minutesUntil: number }) => state.minutesUntil <= args.lead && state.minutesUntil > args.lead - 15);
@@ -547,15 +559,14 @@ module.exports = class OctopusEnergyApp extends Homey.App {
       .registerRunListener(async () => this.isFreeElectricityActive());
   }
 
-  /**
-   * True when any account currently has a running Power Up (Free Electricity)
-   * window. Reads the poller-maintained state only (no Kraken request), and
-   * fails closed (false) when there is no data yet.
-   */
+  isOctoplusActive(kind: string, account: string): boolean {
+    if (!this.savingSessions || !account) throw new Error('Octoplus account unavailable.');
+    return this.savingSessions.active(kind, account);
+  }
+
   private isFreeElectricityActive(): boolean {
-    const all = (this.homey.settings.get('saving_sessions_state_v2') || {}) as Record<string, { feActiveUntil?: number }>;
-    const now = Date.now();
-    return Object.values(all).some((entry) => typeof entry.feActiveUntil === 'number' && entry.feActiveUntil > now);
+    if (!this.savingSessions) throw new Error('Waiting for Octoplus data.');
+    return this.savingSessions.active('free');
   }
 
   /** App-level Intelligent Octopus Go dispatch condition. */

@@ -5,7 +5,8 @@
     "balance_low": "💷 Je Octopus-saldo is laag: £{amount}",
     "dispatch_started": "🚗 Intelligent Octopus Go slim opladen is gestart.",
     "saving_session_started": "🐙 Octopus Saving Session is gestart — verminder je verbruik om OctoPoints te verdienen.",
-    "free_electricity_started": "🐙 Octopus Power Up (gratis stroom) is gestart — gebruik nu apparaten om van de gratis stroom te profiteren."
+    "free_electricity_started": "🐙 Je aangemelde Octopus Power Up is gestart. Bekijk de voorwaarden voor de beloning.",
+    "happy_hour_started": "🐙 Je geboekte Octopus Happy Hour is gestart."
   },
   "boost": {
     "charge_point": "Laadpunt"

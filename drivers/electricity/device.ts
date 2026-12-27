@@ -1,5 +1,13 @@
 'use strict';
 
+import type Homey from 'homey';
+import { CarbonHistory } from '../../lib/reporting/carbonHistory';
+import {
+  Programme, ProgrammeInput, Saved, blocked, label, MAX_ITEMS, programme, planProgramme, planTokens, transition, unavailable,
+} from '../../lib/planning/appliance';
+import {
+  Cycle, Sample, recordSample, cycleTokens,
+} from '../../lib/reporting/applianceCost';
 import { Rate, rateAt, regionFromTariff } from '../../lib/rates';
 import { OctopusMeterDevice } from '../../lib/OctopusMeterDevice';
 import { coverageTransition } from '../../lib/pricing/coverage';
@@ -21,6 +29,180 @@ interface LiveDemandApp {
 }
 
 module.exports = class ElectricityDevice extends OctopusMeterDevice {
+
+  private applianceQueue?: Promise<void>;
+
+  // One atomic write per sample or schedule revision. Read the previous value
+  // inside the queue so concurrent Flow executions cannot lose a delta.
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = (this.applianceQueue ?? Promise.resolve()).then(fn);
+    this.applianceQueue = run.then(() => {}, () => {});
+    return run;
+  }
+
+  private entries<T extends { name: string }>(key: string): T[] {
+    const items = this.getStoreValue?.(key);
+    if (items == null) return [];
+    if (!Array.isArray(items) || items.length > MAX_ITEMS || items.some((x) => !x || typeof x.name !== 'string')) {
+      throw new Error('Invalid appliance data.');
+    }
+    return items;
+  }
+
+  private async replaceEntry<T extends { name: string }>(key: string, items: T[], value: T) {
+    const next = items.filter((entry) => entry.name !== value.name);
+    if (next.length >= MAX_ITEMS) throw new Error('Remove an appliance first. Maximum eight entries.');
+    await this.setStoreValue(key, [...next, value]);
+  }
+
+  recordAppliance(sample: Sample) {
+    const now = Date.now();
+    return this.serial(async () => {
+      const cycles = this.entries<Cycle>('applianceCycles');
+      const old = cycles.find((c) => c.name === label(sample.name));
+      const tariff = this.store().tariffCode;
+      if (!tariff) throw new Error('Waiting for this meter’s tariff.');
+      if (sample.action !== 'start') {
+        this.requireAdvisoryPrices();
+        const until = sample.at === 'now' ? now : Date.parse(sample.at);
+        if (old && !this.agreementCovers(tariff, old.at, until)) throw new Error('Cannot verify a single tariff for this interval.');
+      }
+      const cycle = recordSample(old, sample, now, this.rates, tariff, this.vatInc());
+      if (sample.action === 'start') {
+        // Freeze the matching estimate at the start. Never attach a later
+        // revision or an unrelated future window to this cycle.
+        const plan = this.entries<Saved>('appliancePlans').find((p) => p.name === cycle.name);
+        const best = plan && this.decision(plan, now, plan).best;
+        if (best && best.start <= cycle.at && now < best.end) cycle.plannedPence = best.cost;
+      }
+      await this.replaceEntry('applianceCycles', cycles, cycle);
+      return cycleTokens(cycle);
+    });
+  }
+
+  getApplianceCosts() {
+    return this.entries<Cycle>('applianceCycles').map((cycle) => ({
+      ...cycleTokens(cycle),
+      plannedPence: cycle.plannedPence ?? null,
+      difference: !cycle.complete || cycle.plannedPence === undefined ? null : cycle.pence - cycle.plannedPence,
+    }));
+  }
+
+  removeAppliance(name: string, kind: string) {
+    return this.serial(async () => {
+      if (!['cycle', 'plan'].includes(kind)) throw new Error('Choose a cycle or plan.');
+      const key = kind === 'cycle' ? 'applianceCycles' : 'appliancePlans';
+      const items = this.entries<Cycle | Saved>(key);
+      const next = items.filter((item) => item.name !== label(name));
+      if (next.length === items.length) throw new Error('Appliance entry not found.');
+      await this.setStoreValue(key, next);
+      return true;
+    });
+  }
+
+  private decision(p: Programme, now: number, prior?: Saved) {
+    if (now >= p.deadline) return blocked('Deadline passed');
+    // A plan is for one cycle. Do not roll a missed or completed slot into another start.
+    const chosen = prior?.previous.best;
+    if ((chosen && now >= chosen.end) || (prior?.started !== undefined && prior.started !== chosen?.start)) {
+      return blocked('Selected window ended');
+    }
+    try {
+      const coverage = this.getPriceCoverage(new Date(p.deadline).toISOString());
+      if (coverage.state !== 'complete') return unavailable(coverage.reason);
+      const feed = this.getRewardsView()?.saving;
+      const avoid = feed && !feed.stale && feed.confirmed ? feed.events.filter((e) => e.joined === true) : null;
+      const result = planProgramme(p, now, this.rates, this.vatInc(), avoid, chosen);
+      if (prior?.started !== undefined && result.best && result.best.start !== prior.started) {
+        return blocked('Selected window ended');
+      }
+      if (result.best && chosen && result.best.start === chosen.start && result.best.cost === chosen.cost
+        && prior?.lastChange && result.best.start > now) return { ...result, reason: prior.lastChange };
+      return result;
+    } catch {
+      return unavailable('Waiting for reliable prices and events');
+    }
+  }
+
+  saveProgramme(input: ProgrammeInput) {
+    return this.serial(async () => {
+      const now = Date.now();
+      const p = programme(input, now, this.homey.clock.getTimezone());
+      const plans = this.entries<Saved>('appliancePlans');
+      const previous = this.decision(p, now);
+      const started = previous.best?.start === now ? now : undefined;
+      await this.replaceEntry<Saved>('appliancePlans', plans, { ...p, previous, started });
+      return planTokens(p, previous, now);
+    });
+  }
+
+  getProgrammes() {
+    const now = Date.now();
+    return this.entries<Saved>('appliancePlans').map((p) => ({
+      ...planTokens(p, this.decision(p, now, p), now),
+      duration: p.duration,
+      energy: p.energy,
+      maximum: p.maximum,
+      incVat: this.vatInc(),
+    }));
+  }
+
+  private savedProgramme(name: string) {
+    const key = label(name);
+    const p = this.entries<Saved>('appliancePlans').find((item) => item.name === key);
+    if (!p) throw new Error('Save this programme first.');
+    return p;
+  }
+
+  getProgramme(name: string, condition = false) {
+    const now = Date.now();
+    const p = this.savedProgramme(name);
+    const decision = this.decision(p, now, p);
+    if (condition && decision.unknown) throw new Error(decision.reason);
+    return planTokens(p, decision, now);
+  }
+
+  programmeCanRun(name: string, nowOnly: boolean) {
+    const view = this.getProgramme(name, true);
+    return nowOnly ? view.active : view.available;
+  }
+
+  runningCostBelow(name: string, pence: number) {
+    const p = this.savedProgramme(name);
+    if (!Number.isFinite(pence)) throw new Error('Enter a cost in pence.');
+    const deadline = new Date(p.deadline).toISOString();
+    const coverage = this.getPriceCoverage(deadline);
+    if (coverage.state !== 'complete') throw new Error(coverage.reason);
+    const load = this.getLoadAdvice(p.duration, p.energy, deadline);
+    return load.immediate.cost < pence;
+  }
+
+  isOctoplusActive(kind: string) {
+    const app = this.homey.app as Homey.App & { isOctoplusActive(k: string, account: string): boolean };
+    return app.isOctoplusActive(kind, this.store().accountNumber);
+  }
+
+  async observeProgrammes() {
+    const stored = this.getStoreValue?.('appliancePlans');
+    if (!Array.isArray(stored) || !stored.length) return;
+    await this.serial(async () => {
+      const now = Date.now();
+      const plans = this.entries<Saved>('appliancePlans');
+      const updates = plans.map((p) => transition(p, this.decision(p, now, p), now));
+      const next = updates.map((r) => r.saved);
+      if (JSON.stringify(next) === JSON.stringify(plans)) return;
+      await this.setStoreValue('appliancePlans', next);
+      for (const update of updates) {
+        const { saved } = update;
+        const current = this.decision(saved, Date.now(), saved);
+        if (current.best?.start !== saved.previous.best?.start || current.best?.cost !== saved.previous.best?.cost) continue;
+        const tokens = planTokens(saved, saved.previous, Date.now());
+        if (update.changed) this.trigger('programme_changed', tokens);
+        if (update.cheaper) this.trigger('programme_cheaper', tokens);
+        if (update.start && tokens.active) this.trigger('programme_started', tokens);
+      }
+    });
+  }
 
   private previousPrice: number | null = null;
 
@@ -59,6 +241,14 @@ module.exports = class ElectricityDevice extends OctopusMeterDevice {
   }
 
   private carbon = new CarbonClient();
+
+  private history = new CarbonHistory();
+
+  getWeightedCarbon() {
+    const day = this.getEnergyDay();
+    if (!day || day.stale || !day.intervals) return null;
+    return this.history?.weighted(this.carbonRegionId(), day.intervals) ?? null;
+  }
 
   private carbonNow: number | null = null;
 
@@ -134,6 +324,7 @@ module.exports = class ElectricityDevice extends OctopusMeterDevice {
 
   protected afterPriceRefresh(success: boolean): void {
     this.observeCoverage(success);
+    this.observeProgrammes().catch(() => this.error('Could not update appliance plans.'));
     const current = success ? this.dailyObservation() : null;
     const previous = this.previousDaily;
     this.previousDaily = current;
@@ -257,6 +448,7 @@ module.exports = class ElectricityDevice extends OctopusMeterDevice {
         current = national;
         this.carbonForecast = forecast;
       }
+      this.history?.observe(regionId, this.carbonForecast, Date.now());
       if (current) {
         const prev = this.carbonNow;
         this.carbonNow = current.intensity;
@@ -355,6 +547,13 @@ module.exports = class ElectricityDevice extends OctopusMeterDevice {
 
   protected async onCredentialsApplied(): Promise<void> {
     this.previousDaily = null;
+    this.history = new CarbonHistory();
+    await this.serial(async () => {
+      for (const key of ['applianceCycles', 'appliancePlans']) {
+        // eslint-disable-next-line no-await-in-loop
+        if (this.getStoreValue?.(key)) await this.setStoreValue(key, []);
+      }
+    });
     this.coverageBaseline = null;
     this.previousGoPeriod = null;
     // If live power is active, re-point the shared subscription at the (possibly

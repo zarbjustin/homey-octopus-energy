@@ -1,5 +1,6 @@
 'use strict';
 
+import { normaliseOctoplus, SessionResponse } from './octoplus';
 import { parseRetryAfter, readJson, withResponseTimeout } from './http';
 
 /**
@@ -59,9 +60,10 @@ export interface SavingSession {
   id: string;
   startAt: string;
   endAt: string;
-  rewardPerKwh: number;
+  rewardPerKwh: number | null;
+  tokenCost?: number;
   joined?: boolean;
-  eventType?: 'TURN_DOWN' | 'TURN_UP';
+  eventType?: 'TURN_DOWN' | 'TURN_UP' | 'WEEKEND_HAPPY_HOUR';
 }
 
 export interface Dispatch {
@@ -209,6 +211,15 @@ export class KrakenClient {
   private tokenExpiry = 0;
 
   private tokenInflight: Promise<string> | null = null;
+
+  private octoplusMeta?: { account: string; confirmed: boolean; tokens: number | null; history: ReturnType<typeof normaliseOctoplus>['history']; observedAt: string };
+
+  getOctoplusMeta(account: string) {
+    const m = this.octoplusMeta;
+    return m?.account === account ? {
+      confirmed: m.confirmed, tokens: m.tokens, history: m.history, observedAt: m.observedAt,
+    } : null;
+  }
 
   private octoplusSessions?: { accountNumber: string; request: Promise<SavingSession[]>; ts: number };
 
@@ -945,12 +956,12 @@ export class KrakenClient {
 
   /**
    * Octopus "Saving Sessions" events for an account. Returns a normalised list
-   * of upcoming/recent events. Best-effort: returns [] if the schema/account
-   * does not support saving sessions.
+   * of upcoming/recent Power Downs. Missing or malformed feeds reject so a
+   * failed check cannot be presented as a confirmed absence of events.
    */
   async getSavingSessions(accountNumber: string): Promise<SavingSession[]> {
     const sessions = await this.getOctoplusSessions(accountNumber);
-    return sessions.filter((session) => session.eventType !== 'TURN_UP');
+    return sessions.filter((session) => session.eventType === 'TURN_DOWN');
   }
 
   /** Fetch and cache the shared Power Down/Power Up event response. Cached for a
@@ -979,17 +990,20 @@ export class KrakenClient {
             startAt
             endAt
             rewardPerKwhInOctoPoints
+            tokenCost
             eventType
             targetRegion {
               regionId
             }
           }
           account(accountNumber: $accountNumber) {
+            tokenBalance
             signedUpMeterPoint {
               regionId
             }
             joinedEvents {
               eventId
+              rewardGivenInOctoPoints
               startAt
               endAt
               eventType
@@ -997,46 +1011,16 @@ export class KrakenClient {
           }
         }
       }`;
-    interface Resp {
-      savingSessions?: {
-        events?: Array<{
-          id?: string | number;
-          startAt?: string;
-          endAt?: string;
-          rewardPerKwhInOctoPoints?: number | string;
-          eventType?: 'TURN_DOWN' | 'TURN_UP';
-          targetRegion?: Array<{ regionId?: string | number }>;
-        }>;
-        account?: {
-          signedUpMeterPoint?: { regionId?: string | number } | null;
-          joinedEvents?: Array<{
-            eventId?: string | number;
-            startAt?: string;
-            endAt?: string;
-            eventType?: 'TURN_DOWN' | 'TURN_UP';
-          }>;
-        };
-      };
-    }
-    const data = await this.query<Resp>(query, { accountNumber }, true, this.backendUrl, 'best');
-    const events = data?.savingSessions?.events ?? [];
-    const account = data?.savingSessions?.account;
-    const accountRegion = account?.signedUpMeterPoint?.regionId;
-    const joined = new Set((account?.joinedEvents ?? []).map((e) => String(e.eventId)));
-    return events
-      .filter((e) => e.id != null && e.startAt && e.endAt)
-      .filter((e) => {
-        const regions = (e.targetRegion ?? []).map((region) => String(region.regionId));
-        return !regions.length || (accountRegion != null && regions.includes(String(accountRegion)));
-      })
-      .map((e) => ({
-        id: String(e.id),
-        startAt: String(e.startAt),
-        endAt: String(e.endAt),
-        rewardPerKwh: Number(e.rewardPerKwhInOctoPoints ?? 0),
-        joined: joined.has(String(e.id)),
-        eventType: e.eventType,
-      }));
+    const data = await this.query<{ savingSessions?: SessionResponse }>(
+      query, { accountNumber }, true, this.backendUrl, 'best',
+    );
+    const {
+      sessions, tokens, confirmed, history,
+    } = normaliseOctoplus(data?.savingSessions);
+    this.octoplusMeta = {
+      account: accountNumber, confirmed, tokens, history, observedAt: new Date().toISOString(),
+    };
+    return sessions;
   }
 
   /**
@@ -1261,9 +1245,9 @@ export class KrakenClient {
     return /unauthori[sz]ed|forbidden|permission|not\s+enrol|enrol(?:led|ment)|eligib|no\s+access/i.test(message);
   }
 
-  /** Octopus Power Up sessions (formerly Free Electricity) for the account. */
+  /** Shared increase-use feed. The poller keeps Happy Hours separate from Power Ups. */
   async getFreeElectricitySessions(accountNumber: string): Promise<SavingSession[]> {
     const sessions = await this.getOctoplusSessions(accountNumber);
-    return sessions.filter((session) => session.eventType === 'TURN_UP');
+    return sessions.filter((session) => session.eventType === 'TURN_UP' || session.eventType === 'WEEKEND_HAPPY_HOUR');
   }
 }

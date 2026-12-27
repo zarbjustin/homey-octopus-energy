@@ -68,6 +68,10 @@ test('tariff replay uses the account agreement per day and compares the same usa
   assert.equal(base.total, 46 * 20 + 4 + 46 * 10 + 100);
   assert.equal(go.total, 1040);
   assert.equal(agile.total, null);
+  assert.equal(result.matched[0].measured, 48);
+  assert.equal(result.matched[0].savingOnGo, -60 * 48);
+  assert.equal(result.matched[1].slots, 46);
+  assert.equal(result.matched[1].savingOnGo, null);
   assert.equal(agile.priceCoverage, 51.06);
   assert.equal(tracker.total, null);
   assert.equal(cosy.total, 758);

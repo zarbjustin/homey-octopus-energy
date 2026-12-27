@@ -5,7 +5,8 @@
     "balance_low": "💷 Your Octopus balance is low: £{amount}",
     "dispatch_started": "🚗 Intelligent Octopus Go smart-charge dispatch has started.",
     "saving_session_started": "🐙 Octopus Saving Session has started — reduce usage to earn OctoPoints.",
-    "free_electricity_started": "🐙 Octopus Power Up (free electricity) has started — run appliances now to use free power."
+    "free_electricity_started": "🐙 Your joined Octopus Power Up has started. Check the offer terms for rewards.",
+    "happy_hour_started": "🐙 Your booked Octopus Happy Hour has started."
   },
   "boost": {
     "charge_point": "Charge point"

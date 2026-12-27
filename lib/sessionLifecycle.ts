@@ -9,7 +9,7 @@ export interface SessionRecord {
   start: number;
   end: number;
   joined: boolean;
-  reward: number;
+  reward: number | null;
   announced: boolean;
   started: boolean;
   ended: boolean;
@@ -40,7 +40,7 @@ function isRecord(value: unknown): value is SessionRecord {
   const r = value as SessionRecord;
   return typeof r.id === 'string' && r.id.length > 0
     && Number.isFinite(r.start) && Number.isFinite(r.end) && r.end > r.start
-    && Number.isFinite(r.reward) && typeof r.joined === 'boolean'
+    && (r.reward === null || Number.isFinite(r.reward)) && typeof r.joined === 'boolean'
     && ['announced', 'started', 'ended', 'activeObserved'].every((k) => typeof (r as unknown as Record<string, unknown>)[k] === 'boolean')
     && Array.isArray(r.soon) && r.soon.every((s) => typeof s === 'string');
 }
@@ -81,13 +81,13 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
   const started = new Set(strings(previous?.started));
   const ended = new Set(strings(previous?.ended));
   const startingSoon = new Set(strings(previous?.startingSoon));
-  const visible: Array<{ start: number; end: number; joined: boolean | null }> = [];
+  const visible: Array<{ start: number; end: number; joined: boolean | null; tokenCost?: number }> = [];
   const feed = new Map<string, SavingSession>();
   const ambiguous = new Set<string>();
   for (const s of input) {
     if (!s || typeof s.id !== 'string' || !s.id || s.id.length > 256
       || !Number.isFinite(Date.parse(s.startAt)) || !Number.isFinite(Date.parse(s.endAt))
-      || Date.parse(s.endAt) <= Date.parse(s.startAt) || !Number.isFinite(s.rewardPerKwh)
+      || Date.parse(s.endAt) <= Date.parse(s.startAt) || (s.rewardPerKwh !== null && !Number.isFinite(s.rewardPerKwh))
       || (s.joined !== undefined && typeof s.joined !== 'boolean')) {
       if (s && typeof s.id === 'string') ambiguous.add(s.id);
       counts.suppressed += 1;
@@ -112,7 +112,7 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
       if (existing) {
         existing.start = start;
         existing.end = end;
-        existing.joined = s.joined !== false;
+        existing.joined = s.joined === true;
       }
       continue;
     }
@@ -126,7 +126,7 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
       start,
       end,
       reward: s.rewardPerKwh,
-      joined: s.joined !== false,
+      joined: s.joined === true,
       announced: known.has(s.id),
       started: started.has(s.id),
       ended: ended.has(s.id),
@@ -135,10 +135,12 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
     };
     r.start = start;
     r.end = end;
-    r.joined = s.joined !== false;
+    r.joined = s.joined === true;
     r.reward = s.rewardPerKwh;
     records.set(s.id, r);
-    visible.push({ start, end, joined: s.joined ?? null });
+    visible.push({
+      start, end, joined: s.joined ?? null, ...(s.tokenCost === undefined ? {} : { tokenCost: s.tokenCost }),
+    });
     if (!existing) counts.new += 1;
     if (quiet || (!existing && start <= now)) {
       // Upgrade corruption and first discovery of active sessions seed silently.
@@ -176,6 +178,8 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
   }
   // Only a previously observed active event can end, even if absent from the feed.
   for (const r of records.values()) {
+    // A confirmed withdrawal while still in progress cancels its later end.
+    if (r.end > now && (!feed.get(r.id)?.joined || ambiguous.has(r.id) || now < r.start)) r.activeObserved = false;
     if (r.joined && r.activeObserved && r.end <= now && !r.ended && !quiet) {
       r.ended = true;
       ended.add(r.id);
@@ -194,8 +198,7 @@ export function reconcileSessions(input: SavingSession[], previous: Partial<Sess
     ended: [...ended],
     startingSoon: [...startingSoon],
   };
-  const activeUntil = Math.max(0, ...ledger.records
-    .filter((r) => r.start <= now && r.end > now).map((r) => r.end));
+  const activeUntil = visible.reduce((latest, r) => (r.joined && r.start <= now && r.end > now ? Math.max(latest, r.end) : latest), 0);
   return {
     visible, ledger, emissions: quiet || legacyOverflow ? [] : emissions, counts, activeUntil,
   };

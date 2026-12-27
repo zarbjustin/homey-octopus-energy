@@ -122,16 +122,24 @@
         if (a < b && b > Date.now() && a < until) rows.push({ label, a, b });
       };
       const s = d.sessions || {};
+      const status = (feed, event, joined, offer) => {
+        if (feed.stale) return 'stale';
+        if (feed.confirmed === false || event.joined == null) return 'unknown';
+        return event.joined ? joined : offer;
+      };
       for (const e of s.saving?.events || []) {
-        add('Saving Session · ' + (e.joined === null ? 'join unknown' : e.joined ? 'joined' : 'not joined'), e.start, e.end);
+        add('Saving Session · ' + status(s.saving, e, 'joined', 'not joined'), e.start, e.end);
       }
-      for (const e of s.free?.events || []) add('Power Up', e.start, e.end);
+      for (const e of s.free?.events || []) add('Power Up · ' + status(s.free, e, 'joined', 'offer'), e.start, e.end);
+      for (const e of s.happy?.events || []) add('Happy Hour · ' + status(s.happy, e, 'booked', 'offer')
+        + (Number.isInteger(e.tokenCost) ? ' · ' + e.tokenCost + ' tokens' : ''), e.start, e.end);
       const dispatch = d.dispatch || {};
       for (const e of [...(dispatch.active || []), ...(dispatch.planned || [])]) {
         add('Planned charging · ' + e.kind, Date.parse(e.start), Date.parse(e.end));
       }
       let html = '<section class="calendar"><strong>Account events · UK time</strong><div>Saving ' + esc(age(s.saving))
-        + ' · Power Ups ' + esc(age(s.free)) + ' · Charging ' + esc(age(dispatch)) + '</div>';
+        + ' · Power Ups ' + esc(age(s.free)) + ' · Happy Hours ' + esc(age(s.happy))
+          + (Number.isInteger(s.tokens) ? ' · Happy Hour tokens ' + s.tokens : '') + ' · Charging ' + esc(age(dispatch)) + '</div>';
       const position = t => Math.min(100, Math.max(0, (t - base) / (until - base) * 100));
       for (const e of rows.sort((a,b) => a.a - b.a)) {
         html += '<div>' + esc(e.label + ' · ' + clock(e.a) + ' – ' + clock(e.b)) + '</div>'

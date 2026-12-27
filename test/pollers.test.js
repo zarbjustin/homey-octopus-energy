@@ -213,7 +213,7 @@ test('Saving Session starting_soon fires once per session per 15-minute bucket (
   const start = new Date(Date.now() + 30 * 60_000).toISOString();
   const end = new Date(Date.now() + 90 * 60_000).toISOString();
   t.mock.method(KrakenClient.prototype, 'getSavingSessions', async () => [{
-    id: 'soon-id', startAt: start, endAt: end, rewardPerKwh: 100,
+    id: 'soon-id', joined: true, startAt: start, endAt: end, rewardPerKwh: 100,
   }]);
   t.mock.method(KrakenClient.prototype, 'getFreeElectricitySessions', async () => []);
 
@@ -239,7 +239,7 @@ test('Power Up (Free Electricity) fires announced once and starting_soon de-dupe
     endAt: end,
     rewardPerKwh: 0,
     eventType: 'TURN_UP',
-    joined: false, // Power Up eligibility is not gated by Saving Session joining.
+    joined: true, // Only confirmed participation can emit a lead-time trigger.
   }]);
 
   const poller = new SavingSessionsPoller(app);
@@ -262,7 +262,7 @@ test('Power Up marks feActiveUntil while running and clears once it ends (BL-21 
   const end = new Date(Date.now() + 20 * 60_000).toISOString();
   t.mock.method(KrakenClient.prototype, 'getSavingSessions', async () => []);
   t.mock.method(KrakenClient.prototype, 'getFreeElectricitySessions', async () => [{
-    id: 'pu-active', startAt: start, endAt: end, rewardPerKwh: 0, eventType: 'TURN_UP',
+    id: 'pu-active', joined: true, startAt: start, endAt: end, rewardPerKwh: 0, eventType: 'TURN_UP',
   }]);
 
   await new SavingSessionsPoller(app).poll();
@@ -292,7 +292,7 @@ test('Power Up reminder is suppressed when notify_free_electricity is off (BL-21
     endAt: end,
     rewardPerKwh: 0,
     eventType: 'TURN_UP',
-    joined: false,
+    joined: true,
   }]);
 
   await new SavingSessionsPoller(app).poll();

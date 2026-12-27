@@ -75,7 +75,7 @@
     <label><input type="checkbox" id="notify_saving_sessions" /> Saving Sessions starting</label>
   </div>
   <div class="field">
-    <label><input type="checkbox" id="notify_free_electricity" /> Power Ups (Free Electricity) starting</label>
+    <label><input type="checkbox" id="notify_free_electricity" /> Joined Power Ups and booked Happy Hours starting</label>
   </div>
   <div class="field">
     <label><input type="checkbox" id="notify_dispatch" /> Smart-charge dispatches starting</label>
@@ -137,7 +137,7 @@
     <li><span>No billing summary recorded yet.</span></li>
   </ul>
 
-  <h2>Saving Sessions status</h2>
+  <h2>Octoplus event status</h2>
   <ul id="saving-session-status" class="status-list">
     <li><span>No poll status recorded yet.</span></li>
   </ul>
@@ -276,16 +276,16 @@
         Object.entries(diagnostics).forEach(([account, value], i) => {
           const item = document.createElement('li');
           const title = document.createElement('strong');
-          title.textContent = Object.keys(diagnostics).length > 1 ? `Account ${i + 1}` : 'Saving Sessions';
+          title.textContent = Object.keys(diagnostics).length > 1 ? `Account ${i + 1}` : 'Octoplus events';
           const detail = document.createElement('span');
           const checked = value.lastAttempt ? new Date(value.lastAttempt).toLocaleString() : 'not yet';
           let message = value.lastError
             ? `Last checked ${checked} - ${value.lastError}`
-            : `Last checked ${checked} - ${value.sessionCount || 0} session(s) found`;
+            : `Last checked ${checked} - ${value.sessionCount || 0} Power Down event(s) found`;
           if (value.freeElectricityLastError) {
-            message += `; Free Electricity (Power Up): ${value.freeElectricityLastError}`;
+            message += `; Power Up and Happy Hour: ${value.freeElectricityLastError}`;
           }
-          for (const [label, counts] of [['Saving', value.saving], ['Power Up', value.freeElectricity]]) {
+          for (const [label, counts] of [['Saving', value.saving], ['Power Up', value.freeElectricity], ['Happy Hour', value.happyHour]]) {
             if (counts) message += `; ${label}: ${counts.valid} valid, ${counts.expired} expired, `
               + `${counts.tracked} tracked, ${counts.suppressed} suppressed, ${counts.overflow} overflow`;
           }

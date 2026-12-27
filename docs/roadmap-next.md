@@ -1,25 +1,26 @@
 # Octopus Energy roadmap
 
-Last updated: 24 December 2026
+Last updated 26 December 2026
 
 ## Current Status and Direction
 
 Current next actions supersede historical candidate/deploy/reply notes below:
 
-Review the local Sprints 12–16 candidate based on PR #77 (`b66f4bc`).
-The [December community review](reviews/community-sprints-2026-12.md)
-records offline evidence, pricing assumptions and remaining acceptance checks.
-Next steps are PR review and CI after approval. Installation, publication
-and notification-only field checks each need separate authorisation. These numbers
-belong to the post-review cycle, separate from the historical S73–80 series.
+Review the [Sprints 17–21 candidate and examples](reviews/home-assistant-sprints-17-21.md)
+based on v1.0.47 (`e9703e7`). The existing tag excludes these fixes. The
+next decision is a PR for review and CI. Any later release, installation
+or real notification check needs separate approval.
 
-| Sprint | Implemented locally |
-| --- | --- |
-| 12 | Complete price coverage through a Flow deadline and alert on gaps |
-| 13 | UK net cost dashboard and native Energy integration feasibility |
-| 14 | Unified event calendar and rate overlays |
-| 15 | Daily tariff replay on matched consumption |
-| 16 | Flexible loads and forecast-aware solar scenarios |
+| Sprint | Implemented offline | Evidence still needed |
+| --- | --- | --- |
+| 17 | Confirmed Power Up, Power Down and Happy Hour eligibility | Provider booking and award fields, notification timing |
+| 18 | Standard Go night and day reporting | Matched settled readings and notification-only 07:30 trial |
+| 19 | Half-hour costs, matched tariff replay and forecast weighting | Native widget layout and representative data |
+| 20 | Cumulative appliance cycle tracker | Known submeter cycle across a price boundary |
+| 21 | Saved single-run programmes and advisory Flow cards | Notification timing and real correction behaviour |
+
+These numbers follow [Sprints 12–16](reviews/community-sprints-2026-12.md)
+and are separate from the historical S73–80 series.
 
 Sprint 4 merged in PR #75
 and Sprint 3 merged in PR #74. A later authorised Intelligent
